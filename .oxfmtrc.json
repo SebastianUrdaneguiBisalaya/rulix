@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
   "semi": true,
   "singleQuote": false,
   "trailingComma": "all",
@@ -10,41 +11,21 @@
   "sortImports": {
     "newlinesBetween": true,
     "groups": [
-      [
-        "builtin",
-        "external"
-      ],
-      [
-        "internal",
-        "subpath"
-      ],
-      [
-        "parent",
-        "sibling",
-        "index"
-      ],
+      ["builtin", "external"],
+      ["internal", "subpath"],
+      ["parent", "sibling", "index"],
       "side_effect",
-      "style",
       "unknown"
     ],
-    "internalPattern": [
-      "@dbee/",
-      "#"
-    ]
-  },
-  "sortTailwindcss": {
-    "stylesheet": "./packages/ui/src/styles/globals.css",
-    "functions": [
-      "cn",
-      "cva"
-    ]
+    "internalPattern": ["@rulix/"]
   },
   "ignorePatterns": [
-    "**/*.{json,jsonc,json5,md,mdx,css,html,toml,yml,yaml}",
-    "target/**",
     "**/dist/**",
-    "**/.next/**",
-    "apps/www/next-env.d.ts",
-    "apps/desktop/src/ipc/bindings.ts"
+    "coverage/**",
+    ".agents/**",
+    ".claude/**",
+    "**/CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "skills-lock.json"
   ]
 }
