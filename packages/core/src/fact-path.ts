@@ -1,5 +1,6 @@
 import { InvalidFactPathError } from "@rulix/errors";
 
+import { isList } from "./is-list";
 import type { Facts, FactValue } from "./types";
 
 // Own properties are the only ones read, so these are a second barrier: they reject rules that try
@@ -21,9 +22,6 @@ export const parseFactPath = (path: string): readonly string[] => {
 
   return segments;
 };
-
-const isList = (value: Facts | readonly FactValue[]): value is readonly FactValue[] =>
-  Array.isArray(value);
 
 const readProperty = (value: FactValue, key: string): FactValue => {
   if (typeof value !== "object" || value === null || !Object.hasOwn(value, key)) {
