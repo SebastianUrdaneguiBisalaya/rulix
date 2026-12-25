@@ -57,6 +57,7 @@ A condition compares a fact with a `value`, and conditions nest in `all`, `any` 
 | An item of a list meets a condition    | `{ "some": "cart.lines", "where": { ... } }`, with paths from each item |
 | One fact against another               | `{ "fact": "total", "operator": "greaterThan", "valueFrom": "budget" }` |
 | Text in upper or lower case            | `"ignoreCase": true` in the comparison                                  |
+| A text has a whole word, or a phrase   | `{ "fact": "text", "operator": "containsWord", "value": "down" }`       |
 | A fact is present, or absent           | `{ "fact": "coupon", "operator": "exists", "value": true }`, or `false` |
 | Only one of several rules should apply | The same `"group"` in those rules: the first match counts               |
 
@@ -223,6 +224,25 @@ Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions o
 - **A failed action can be retried without repeating the others.** `ActionFailedError` lists the finished rules in `completedRuleIds`, and `run` skips them with `skipRuleIds`. Nothing is undone, and Rulix cannot know how far the failed action got. If your process can stop halfway, make each action safe to repeat.
 - **`group` chooses between alternatives.** An order earns double or normal points, never both, while every other rule still applies.
 - **`explain` answers support questions.** It shows which rule sent an order to review and the value that it read.
+
+### Software support
+
+| Scenario                                                          | What it does                                                              |   Median time |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------: |
+| [Basic](./tests/industries/ticketing/basic.test.ts)               | Routes one ticket to a team, with the `first` strategy.                   | 0.3 to 0.5 µs |
+| [Intermediate](./tests/industries/ticketing/intermediate.test.ts) | Urgency, labels and notices of one ticket, from a text of 550 characters. |        2.4 µs |
+| [Advanced](./tests/industries/ticketing/advanced.test.ts)         | Validates and reviews 2,000 tickets with the rules of each company.       |        3.5 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions of the advanced scenario call no real system.
+
+#### What these scenarios show
+
+- **`contains` finds letters, `containsWord` finds words.** `contains` finds `down` in "download", and would treat a question as an outage. Use `containsWord` for text that people write.
+- **A custom operator can cost more than the rest of the rules.** This scenario first used its own word operator, which split the whole text each time, and took 6 to 7 µs. The built-in `containsWord` only looks around each place where the word appears. Measure your operators when the texts are long.
+- **Validation grows with the data, not with the rules.** Each ticket has 10 messages, and all of them are checked. Without `parseFacts`, the advanced scenario took about 0.6 ms instead of 3.5 ms.
+- **The engine remembers nothing.** A job that reviews the same ticket twice sends the same alert twice. Record what was done in the facts, such as `escalatedAt`, and check it with `exists`.
+- **Use one engine per customer.** Each company has its own rules and shares the actions, with `allowUnusedActions`. `parseRules` sets aside a company whose rules have a mistake, says where it is, and the others keep working.
+- **`some` checks one item at a time.** Its conditions must hold in the same message: a security label of an agent and another message of the customer do not add up.
 
 ## Contributing
 

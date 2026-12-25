@@ -132,6 +132,7 @@ describe("valueFrom", () => {
 
 describe("ignoreCase", () => {
   test.each<[Condition, Facts]>([
+    [{ fact: "a", operator: "containsWord", value: "down", ignoreCase: true }, { a: "Is DOWN" }],
     [{ fact: "a", operator: "equal", value: "Double", ignoreCase: true }, { a: "dOUBLE" }],
     [{ fact: "a", operator: "in", value: ["X", "Y"], ignoreCase: true }, { a: "y" }],
     [{ fact: "a", operator: "contains", value: "vip", ignoreCase: true }, { a: ["VIP"] }],

@@ -34,6 +34,9 @@ export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
  * - `in`, `notIn`: whether the fact is one of the items of `value`, which must be an array.
  * - `contains`, `notContains`: whether an array fact has `value` as an item, or a text fact has the
  *   text `value` inside it.
+ * - `containsWord`: whether a text fact has the word or phrase `value` as whole words, so `down` is
+ *   not found in `download`. Letters, numbers and `_` form words in any alphabet. It does not fit
+ *   languages that are written without spaces between words.
  * - `startsWith`, `endsWith`: whether a text fact starts or ends with the text `value`.
  */
 export type BuiltInOperator =
@@ -48,6 +51,7 @@ export type BuiltInOperator =
   | "notIn"
   | "contains"
   | "notContains"
+  | "containsWord"
   | "startsWith"
   | "endsWith";
 
@@ -78,6 +82,29 @@ const includes = (actual: FactValue, expected: JsonValue): boolean => {
   return isList(actual) && actual.some((item) => isEqual(item, expected));
 };
 
+const ENDS_IN_WORD = /[\p{L}\p{N}\p{M}_]$/u;
+const STARTS_IN_WORD = /^[\p{L}\p{N}\p{M}_]/u;
+
+const hasWord = (actual: string, word: string): boolean => {
+  if (word === "") {
+    return false;
+  }
+
+  for (let start = actual.indexOf(word); start !== -1; start = actual.indexOf(word, start + 1)) {
+    const end = start + word.length;
+
+    // Two code units, because some letters take both.
+    if (
+      !ENDS_IN_WORD.test(actual.slice(Math.max(0, start - 2), start)) &&
+      !STARTS_IN_WORD.test(actual.slice(end, end + 2))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
   exists: (actual, expected) => (actual !== undefined && actual !== null) === expected,
   equal: (actual, expected) => isEqual(actual, expected),
@@ -90,6 +117,7 @@ const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
   notIn: (actual, expected) => !isOneOf(actual, expected),
   contains: (actual, expected) => includes(actual, expected),
   notContains: (actual, expected) => !includes(actual, expected),
+  containsWord: text(hasWord),
   startsWith: text((actual, expected) => actual.startsWith(expected)),
   endsWith: text((actual, expected) => actual.endsWith(expected)),
 };
