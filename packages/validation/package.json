@@ -1,6 +1,6 @@
 {
   "name": "@rulix/validation",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Zod validation for Rulix rules and data",
   "keywords": [
     "rules",
