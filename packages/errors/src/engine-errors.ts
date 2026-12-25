@@ -102,15 +102,20 @@ export class InvalidStrategyError extends RulixError {
   }
 }
 
-/** Raised when a date operator reads a fact that is not a date written as `YYYY-MM-DD`. */
-export class InvalidDateError extends RulixError {
-  override readonly name: string = "InvalidDateError";
+/**
+ * Raised when a date or time operator reads a fact that is not one, or that is not of the same kind as
+ * the value it is compared with.
+ */
+export class InvalidDateTimeError extends RulixError {
+  override readonly name: string = "InvalidDateTimeError";
 
   /** Path of the fact. Its value is not in the error, because it can be personal data. */
   readonly path: string;
 
   constructor(path: string) {
-    super(`Fact "${path}" is not a date written as YYYY-MM-DD`, { code: "INVALID_DATE" });
+    super(`Fact "${path}" is not a date or a time that can be compared here`, {
+      code: "INVALID_DATE_TIME",
+    });
     this.path = path;
   }
 }

@@ -15,7 +15,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { createEngine, InvalidDateError } from "@rulix/core";
+import { createEngine, InvalidDateTimeError } from "@rulix/core";
 import type { Condition, Facts } from "@rulix/core";
 
 import { reportDuration } from "../duration";
@@ -33,7 +33,7 @@ const engine = createEngine({
       id: "speeding-2025",
       priority: 3,
       when: {
-        all: [speeding, { fact: "offence.date", operator: "dateBefore", value: "2026-07-01" }],
+        all: [speeding, { fact: "offence.date", operator: "before", value: "2026-07-01" }],
       },
       then: { type: "base", params: { cents: 40_000 } },
     },
@@ -41,7 +41,7 @@ const engine = createEngine({
       id: "speeding-2026",
       priority: 3,
       when: {
-        all: [speeding, { fact: "offence.date", operator: "dateOnOrAfter", value: "2026-07-01" }],
+        all: [speeding, { fact: "offence.date", operator: "atOrAfter", value: "2026-07-01" }],
       },
       then: { type: "base", params: { cents: 50_000 } },
     },
@@ -91,8 +91,8 @@ describe("government, intermediate", () => {
     expect(engine.evaluate(facts)).toEqual(engine.evaluate(facts));
   });
 
-  test("rejects a date that is not written as YYYY-MM-DD", () => {
-    expect(() => engine.evaluate(record("15/08/2026", 30))).toThrow(InvalidDateError);
+  test("rejects a date that is not written as YYYY-MM-DD, like the rules", () => {
+    expect(() => engine.evaluate(record("15/08/2026", 30))).toThrow(InvalidDateTimeError);
   });
 
   test("reports how long it takes to calculate a fine", async () => {

@@ -1,11 +1,12 @@
-import { InvalidDateError, InvalidRuleError, RulixError } from "@rulix/errors";
+import { InvalidDateTimeError, InvalidRuleError, RulixError } from "@rulix/errors";
 
 import { parseFactPath, resolveFactPath } from "./fact-path";
 import { foldCase } from "./fold-case";
 import { isList } from "./is-list";
-import { isIsoDate } from "./iso-date";
-import { DATE_OPERATORS, LIST_OPERATORS, NEGATED_OPERATORS } from "./operators";
-import type { OperatorLookup } from "./operators";
+import { TEMPORAL_ORDERS, LIST_OPERATORS, NEGATED_OPERATORS } from "./operators";
+import type { Operator, OperatorLookup } from "./operators";
+import { compareTemporal, parseTemporal } from "./temporal";
+import type { Temporal } from "./temporal";
 import { toJson } from "./to-json";
 import type {
   ComparisonCondition,
@@ -64,26 +65,38 @@ const CONDITION_KEYS = ["all", "any", "not", "some", "every", "fact"] as const;
 
 const isName = (value: string): boolean => typeof value === "string" && value !== "";
 
-type Reader = (facts: Facts) => FactValue;
-
-// A date operator would compare any text, so what it reads is checked first.
-const createReader = (path: string, segments: readonly string[], isDate: boolean): Reader => {
-  const read: Reader = (facts) => resolveFactPath(facts, segments);
-
-  if (!isDate) {
-    return read;
+// A missing or `null` fact is left to the operator. Anything else has to be a date or a time.
+const readTemporal = (value: FactValue, path: string): Temporal | undefined => {
+  if (value === undefined || value === null) {
+    return undefined;
   }
 
-  return (facts) => {
-    const value = read(facts);
+  const parsed = typeof value === "string" ? parseTemporal(value) : undefined;
 
-    if (value !== undefined && value !== null && (typeof value !== "string" || !isIsoDate(value))) {
-      throw new InvalidDateError(path);
+  if (parsed === undefined) {
+    throw new InvalidDateTimeError(path);
+  }
+
+  return parsed;
+};
+
+// The operator alone would only say that two values that cannot be compared do not match, so the
+// engine compares them itself, reading each one once.
+const compareChecked =
+  (holds: (order: number) => boolean, path: string, expectedPath: string): Operator =>
+  (actual, expected) => {
+    const left = readTemporal(actual, path);
+    const right = readTemporal(expected, expectedPath);
+
+    if (left === undefined || right === undefined) {
+      return false;
+    }
+    if (left.kind !== right.kind) {
+      throw new InvalidDateTimeError(path);
     }
 
-    return value;
+    return holds(compareTemporal(left, right));
   };
-};
 
 const compileComparison = (
   condition: ComparisonCondition | FactComparisonCondition,
@@ -105,10 +118,14 @@ const compileComparison = (
   }
 
   const segments = parseFactPath(fact);
-  const compare = getOperator(operator);
+  const operation = getOperator(operator);
   const options = ignoreCase ? { ignoreCase } : {};
-  const isDate = DATE_OPERATORS.has(operator);
-  const readActual = createReader(fact, segments, isDate);
+  const order = TEMPORAL_ORDERS.get(operator);
+  const isTemporal = order !== undefined;
+
+  if (isTemporal && ignoreCase) {
+    throw fail(`the operator "${operator}" does not accept \`ignoreCase\``);
+  }
 
   if ("valueFrom" in condition) {
     const { valueFrom } = condition;
@@ -117,7 +134,8 @@ const compileComparison = (
       throw fail("`valueFrom` must be a non-empty string");
     }
 
-    const readExpected = createReader(valueFrom, parseFactPath(valueFrom), isDate);
+    const otherSegments = parseFactPath(valueFrom);
+    const compare = order === undefined ? operation : compareChecked(order, fact, valueFrom);
     const withoutOther = NEGATED_OPERATORS.has(operator);
     const holds = (actual: FactValue, other: FactValue): boolean => {
       const expected = toJson(ignoreCase ? foldCase(other) : other);
@@ -130,13 +148,11 @@ const compileComparison = (
     };
 
     return {
-      matches: (facts) => {
-        const other = readExpected(facts);
-        return holds(readActual(facts), other);
-      },
+      matches: (facts) =>
+        holds(resolveFactPath(facts, segments), resolveFactPath(facts, otherSegments)),
       explain: (facts, withValues) => {
-        const other = readExpected(facts);
-        const read = readActual(facts);
+        const other = resolveFactPath(facts, otherSegments);
+        const read = resolveFactPath(facts, segments);
         const explanation = { fact, operator, valueFrom, ...options, result: holds(read, other) };
 
         if (!withValues) {
@@ -163,25 +179,20 @@ const compileComparison = (
   if (LIST_OPERATORS.has(operator) && !isList(value)) {
     throw fail(`the operator "${operator}" needs a list as its \`value\``);
   }
-  if (isDate && (typeof value !== "string" || !isIsoDate(value))) {
-    throw fail(`the operator "${operator}" needs a date written as YYYY-MM-DD as its \`value\``);
+  if (isTemporal && (typeof value !== "string" || parseTemporal(value) === undefined)) {
+    throw fail(`the operator "${operator}" needs a date or a time as its \`value\``);
   }
 
   const expected = ignoreCase ? (toJson(foldCase(value)) ?? null) : value;
-  let matches: Predicate = (facts) => compare(resolveFactPath(facts, segments), expected);
-
-  // Kept apart, so that the other comparisons, the most common ones, pay nothing for them.
-  if (isDate) {
-    matches = (facts) => compare(readActual(facts), expected);
-  }
-  if (ignoreCase) {
-    matches = (facts) => compare(foldCase(readActual(facts)), expected);
-  }
+  const compare = order === undefined ? operation : compareChecked(order, fact, fact);
+  const matches: Predicate = ignoreCase
+    ? (facts) => compare(foldCase(resolveFactPath(facts, segments)), expected)
+    : (facts) => compare(resolveFactPath(facts, segments), expected);
 
   return {
     matches,
     explain: (facts, withValues) => {
-      const read = readActual(facts);
+      const read = resolveFactPath(facts, segments);
       // A copy, so that changing an explanation does not change the rule. Text and numbers need none.
       const written = typeof value === "object" ? (toJson(value) ?? null) : value;
       const result = compare(ignoreCase ? foldCase(read) : read, expected);

@@ -1,6 +1,6 @@
 export {
   ActionFailedError,
-  InvalidDateError,
+  InvalidDateTimeError,
   InvalidFactPathError,
   InvalidRuleError,
   InvalidStrategyError,

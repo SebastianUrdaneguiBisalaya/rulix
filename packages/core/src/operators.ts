@@ -2,6 +2,7 @@ import { OperatorConflictError, UnknownOperatorError } from "@rulix/errors";
 
 import { isEqual } from "./equality";
 import { isList } from "./is-list";
+import { compareTemporal, parseTemporal } from "./temporal";
 import type { FactValue, JsonValue } from "./types";
 
 /**
@@ -31,10 +32,12 @@ export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
  * - `equal`, `notEqual`: compare by content, including arrays and objects.
  * - `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`: compare two numbers, or two
  *   strings by their UTF-16 code units, which orders ISO 8601 dates of the same format.
- * - `dateBefore`, `dateOnOrBefore`, `dateAfter`, `dateOnOrAfter`: compare two calendar dates written
- *   as `YYYY-MM-DD`. A rule with another `value` is rejected when the engine is created, and a fact
- *   written in another way raises `InvalidDateError` when it is compared. A missing or `null` fact
- *   does not match.
+ * - `before`, `atOrBefore`, `after`, `atOrAfter`: compare two dates (`2026-07-01`), two times of day
+ *   (`18:30` or `18:30:00`), or two dates with times (`2026-07-01T18:30`). Dates with times may end
+ *   in `Z` or an offset such as `-05:00`, and are then compared as moments. Both sides must be of
+ *   the same kind, and both with or without a zone. A rule with a `value` written otherwise is
+ *   rejected when the engine is created, and a fact that cannot be compared raises
+ *   `InvalidDateTimeError`. A missing or `null` fact does not match. `ignoreCase` is not allowed.
  * - `in`, `notIn`: whether the fact is one of the items of `value`, which must be an array.
  * - `contains`, `notContains`: whether an array fact has `value` as an item, or a text fact has the
  *   text `value` inside it.
@@ -51,10 +54,10 @@ export type BuiltInOperator =
   | "greaterThanOrEqual"
   | "lessThan"
   | "lessThanOrEqual"
-  | "dateBefore"
-  | "dateOnOrBefore"
-  | "dateAfter"
-  | "dateOnOrAfter"
+  | "before"
+  | "atOrBefore"
+  | "after"
+  | "atOrAfter"
   | "in"
   | "notIn"
   | "contains"
@@ -79,6 +82,34 @@ const text =
   (holds: (actual: string, expected: string) => boolean): Operator =>
   (actual, expected) =>
     typeof actual === "string" && typeof expected === "string" && holds(actual, expected);
+
+type TemporalOperator = "before" | "atOrBefore" | "after" | "atOrAfter";
+
+// What each operator asks of the order of two dates or times.
+const temporalOrders: Readonly<Record<TemporalOperator, (order: number) => boolean>> = {
+  before: (order) => order < 0,
+  atOrBefore: (order) => order <= 0,
+  after: (order) => order > 0,
+  atOrAfter: (order) => order >= 0,
+};
+
+/** The order that each date and time operator asks for, by its name. */
+export const TEMPORAL_ORDERS: ReadonlyMap<string, (order: number) => boolean> = new Map(
+  Object.entries(temporalOrders),
+);
+
+const chronological = (name: TemporalOperator): Operator =>
+  text((actual, expected) => {
+    const left = parseTemporal(actual);
+    const right = parseTemporal(expected);
+
+    return (
+      left !== undefined &&
+      right !== undefined &&
+      left.kind === right.kind &&
+      temporalOrders[name](compareTemporal(left, right))
+    );
+  });
 
 const isOneOf = (actual: FactValue, expected: JsonValue): boolean =>
   isList(expected) && expected.some((item) => isEqual(actual, item));
@@ -121,10 +152,10 @@ const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
   greaterThanOrEqual: ordering((actual, expected) => actual >= expected),
   lessThan: ordering((actual, expected) => actual < expected),
   lessThanOrEqual: ordering((actual, expected) => actual <= expected),
-  dateBefore: text((actual, expected) => actual < expected),
-  dateOnOrBefore: text((actual, expected) => actual <= expected),
-  dateAfter: text((actual, expected) => actual > expected),
-  dateOnOrAfter: text((actual, expected) => actual >= expected),
+  before: chronological("before"),
+  atOrBefore: chronological("atOrBefore"),
+  after: chronological("after"),
+  atOrAfter: chronological("atOrAfter"),
   in: (actual, expected) => isOneOf(actual, expected),
   notIn: (actual, expected) => !isOneOf(actual, expected),
   contains: (actual, expected) => includes(actual, expected),
@@ -139,14 +170,6 @@ export const NEGATED_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>([
   "notEqual",
   "notIn",
   "notContains",
-]);
-
-/** Operators that only compare dates written as `YYYY-MM-DD`. */
-export const DATE_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>([
-  "dateBefore",
-  "dateOnOrBefore",
-  "dateAfter",
-  "dateOnOrAfter",
 ]);
 
 /** Operators whose expected value must be a list. */
