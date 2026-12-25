@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Condition, JsonValue, Rule } from "@rulix/core";
 import { RulesValidationError } from "@rulix/errors";
 
+import { toIssues } from "./to-issues";
+
 // Unknown keys are rejected everywhere, so that a misspelled one such as `priorty` is not ignored.
 const name = z.string().min(1);
 
@@ -92,12 +94,7 @@ export const parseRules = (input: JsonValue): readonly Rule[] => {
   const result = rulesSchema.safeParse(input);
 
   if (!result.success) {
-    throw new RulesValidationError(
-      result.error.issues.map(({ message, path }) => ({
-        path: path.map((key) => (typeof key === "symbol" ? String(key) : key)),
-        message,
-      })),
-    );
+    throw new RulesValidationError(toIssues(result.error));
   }
 
   return result.data;
