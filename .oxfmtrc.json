@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "semi": true,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "bracketSpacing": true,
+  "endOfLine": "lf",
+  "insertFinalNewline": true,
+  "sortImports": {
+    "newlinesBetween": true,
+    "groups": [
+      ["builtin", "external"],
+      ["internal", "subpath"],
+      ["parent", "sibling", "index"],
+      "side_effect",
+      "unknown"
+    ],
+    "internalPattern": ["@rulix/"]
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "coverage/**",
+    ".agents/**",
+    ".claude/**",
+    "**/CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "skills-lock.json"
+  ]
+}
