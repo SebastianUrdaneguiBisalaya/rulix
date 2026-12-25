@@ -118,6 +118,15 @@ test("UnusedActionError names the action that would never run", () => {
   expect(error.message).toContain("discont");
 });
 
+test("ActionFailedError lists the rules that had finished", () => {
+  const details = { ruleId: "b", action: "send", cause: new RangeError("down") };
+
+  expect(new ActionFailedError(details).completedRuleIds).toEqual([]);
+  expect(new ActionFailedError({ ...details, completedRuleIds: ["a"] }).completedRuleIds).toEqual([
+    "a",
+  ]);
+});
+
 test("InvalidStrategyError names the rejected strategy", () => {
   const error = new InvalidStrategyError("frist");
 

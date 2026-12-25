@@ -11,7 +11,7 @@ export {
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
 export type { Action } from "./actions";
 export { createEngine } from "./create-engine";
-export type { Engine, EngineOptions, Strategy } from "./create-engine";
+export type { Engine, EngineOptions, RunOptions, Strategy } from "./create-engine";
 export { readFact } from "./fact-path";
 export type { BuiltInOperator, Operator } from "./operators";
 export type {
@@ -25,8 +25,11 @@ export type {
   ConditionExplanation,
   EvaluationResult,
   ExplainedResult,
+  FactComparisonCondition,
+  FactComparisonExplanation,
   Facts,
   FactValue,
+  ItemExplanation,
   JsonObject,
   JsonPrimitive,
   JsonValue,
@@ -36,4 +39,6 @@ export type {
   Rule,
   RuleExplanation,
   RuleOutcome,
+  SomeCondition,
+  SomeExplanation,
 } from "./types";

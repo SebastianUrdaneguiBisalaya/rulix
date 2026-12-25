@@ -11,7 +11,7 @@
  * - Perishables that expire tomorrow are half price.
  * - Bakery is 40% off from 19:00.
  * - Products with stock for more days than they have left are 30% off, within three days of
- *   expiry. This needs a custom operator, because a rule compares one fact with a fixed value.
+ *   expiry. This rule compares two facts.
  *
  * Expected result: the right task list, invalid records rejected with the path of each problem, and
  * an explanation for the auditor.
@@ -20,7 +20,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { createEngine } from "@rulix/core";
-import type { Action, Engine, JsonValue, Operator } from "@rulix/core";
+import type { Action, Engine, JsonValue } from "@rulix/core";
 import { FactsValidationError, parseFacts, parseRules } from "@rulix/validation";
 
 import { reportDuration } from "../duration";
@@ -72,7 +72,7 @@ const storedRules = JSON.stringify([
     when: {
       all: [
         { fact: "daysToExpiry", operator: "lessThanOrEqual", value: 3 },
-        { fact: "inventory", operator: "outlastsDays", value: 0 },
+        { fact: "daysOfStock", operator: "greaterThan", valueFrom: "daysToExpiry" },
       ],
     },
     then: { type: "markdown", params: { percent: 30 } },
@@ -84,25 +84,10 @@ const productSchema = z.object({
   category: z.string().min(1),
   daysToExpiry: z.number().int(),
   hour: z.number().int().min(0).max(23),
-  inventory: z.object({
-    units: z.number().int().nonnegative(),
-    soldPerDay: z.number().positive(),
-    daysToExpiry: z.number().int(),
-  }),
+  daysOfStock: z.number().nonnegative(),
 });
 
 type Product = z.output<typeof productSchema>;
-
-/** Whether the stock lasts more days than the product has left, plus `value` days of margin. */
-const outlastsDays: Operator = (actual, margin) => {
-  const stock = productSchema.shape.inventory.safeParse(actual);
-
-  return (
-    stock.success &&
-    typeof margin === "number" &&
-    stock.data.units / stock.data.soldPerDay > stock.data.daysToExpiry + margin
-  );
-};
 
 const product = (
   sku: string,
@@ -115,7 +100,8 @@ const product = (
   category,
   daysToExpiry,
   hour,
-  inventory: { units, soldPerDay: 4, daysToExpiry },
+  // The application calculates it: the units on the shelf between the 4 that are sold each day.
+  daysOfStock: units / 4,
 });
 
 const rulesFromStorage = (): JsonValue => z.json().parse(JSON.parse(storedRules));
@@ -133,7 +119,6 @@ const createReview = (tasks: string[]): Engine => {
   return createEngine({
     rules: parseRules(rulesFromStorage()),
     strategy: "first",
-    operators: { outlastsDays },
     actions: { withdraw: record, markdown: record, "keep-price": record },
     // A decision that nobody carries out is a mistake here.
     requireActions: true,
@@ -177,7 +162,7 @@ describe("retail, advanced", () => {
     const record = { sku: "EGG-01", category: "dairy", daysToExpiry: "soon", hour: 20 };
 
     expect(() => parseFacts(productSchema, record)).toThrow(FactsValidationError);
-    expect(() => parseFacts(productSchema, record)).toThrow(/daysToExpiry[\s\S]*inventory/u);
+    expect(() => parseFacts(productSchema, record)).toThrow(/daysToExpiry[\s\S]*daysOfStock/u);
   });
 
   test("explains a price to an auditor", () => {

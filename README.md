@@ -50,6 +50,16 @@ bun add @rulix/validation zod
 
 Choose a strategy to control the result: `all` returns every match, and `first` stops at the first one.
 
+A condition compares a fact with a `value`, and conditions nest in `all`, `any` and `not`. Rules can also say:
+
+| To express                             | Write                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| An item of a list meets a condition    | `{ "some": "cart.lines", "where": { ... } }`, with paths from each item |
+| One fact against another               | `{ "fact": "total", "operator": "greaterThan", "valueFrom": "budget" }` |
+| Text in upper or lower case            | `"ignoreCase": true` in the comparison                                  |
+| A fact is present, or absent           | `{ "fact": "coupon", "operator": "exists", "value": true }`, or `false` |
+| Only one of several rules should apply | The same `"group"` in those rules: the first match counts               |
+
 ## Examples
 
 ### Basic: a supermarket discount
@@ -145,9 +155,9 @@ An engine does its expensive work once. `createEngine` checks every rule and tur
 
 | Rule set | Rules | `createEngine` | `evaluate` |
 | -------- | ----: | -------------: | ---------: |
-| Small    |    10 |         6.2 µs |    0.67 µs |
-| Medium   |   100 |          57 µs |     9.3 µs |
-| Large    | 1,000 |         613 µs |     118 µs |
+| Small    |    10 |         6.9 µs |    0.65 µs |
+| Medium   |   100 |          65 µs |     9.7 µs |
+| Large    | 1,000 |         684 µs |     116 µs |
 
 Measured with Bun 1.4.2 on an Apple M2 with macOS 27.0.1, from the TypeScript sources. Each figure is the median of seven runs of `bun run bench`. Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts.
 
@@ -155,15 +165,15 @@ Each rule has up to five comparisons in nested `all`, `any` and `not` groups. Tw
 
 ### What the measurements show
 
-- **Evaluation grows with the number of rules.** Every rule is evaluated, so the time grows roughly with the rules. In these sets, ten times as many rules took 13 to 14 times as long. One evaluation of 1,000 rules takes about 0.12 ms.
-- **Creation costs five to nine evaluations.** Creating a new engine for every request adds that cost to each one.
+- **Evaluation grows with the number of rules.** Every rule is evaluated, so the time grows roughly with the rules. In these sets, ten times as many rules took 12 to 15 times as long. One evaluation of 1,000 rules takes about 0.12 ms.
+- **Creation costs six to eleven evaluations.** Creating a new engine for every request adds that cost to each one.
 - **Order your conditions.** A group stops as soon as its result is known. Put the condition that most often settles it first.
 - **The `first` strategy can do less work**, because it stops at the first match. These figures use `all`, the default.
 - **`explain` is separate.** It records every condition it evaluates, so it does more work than `evaluate`. It was not measured; `evaluate` does none of that work.
 
 ### What was optimized
 
-Profiling showed that evaluation spent its time reading facts and calling groups, and that creation spent part of its time on temporary arrays. Replacing those callbacks and arrays with plain loops changed the medians as follows:
+Profiling showed that evaluation spent its time reading facts and calling groups, and that creation spent part of its time on temporary arrays. Replacing those callbacks and arrays with plain loops changed the medians as follows. Creation has since become about 11% slower, because it checks more kinds of conditions; evaluation has not:
 
 | Rule set | `createEngine` before |  after | `evaluate` before |   after |
 | -------- | --------------------: | -----: | ----------------: | ------: |
@@ -182,19 +192,37 @@ Each industry has a basic, an intermediate and an advanced scenario in [`tests/i
 | Scenario                                                       | What it does                                                          | Median time |
 | -------------------------------------------------------------- | --------------------------------------------------------------------- | ----------: |
 | [Basic](./tests/industries/retail/basic.test.ts)               | One checkout against 3 discount rules.                                |      0.4 µs |
-| [Intermediate](./tests/industries/retail/intermediate.test.ts) | A checkout with 50 lines: legal limits, offers per line and per cart. |   6 to 7 µs |
-| [Advanced](./tests/industries/retail/advanced.test.ts)         | Validates and reviews 5,000 perishable products with stored rules.    |      2.3 ms |
+| [Intermediate](./tests/industries/retail/intermediate.test.ts) | A checkout with 50 lines: legal limits, offers per line and per cart. |  9 to 10 µs |
+| [Advanced](./tests/industries/retail/advanced.test.ts)         | Validates and reviews 5,000 perishable products with stored rules.    |      2.0 ms |
 
 Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. Times this short change between runs and machines.
 
 #### What these scenarios show
 
-- **Validation can cost more than the rules.** In the advanced scenario, checking the 5,000 records with `parseFacts` alone took about 1.9 ms, and evaluating them without it about 0.8 ms. Validate data that comes from outside, and do not validate the same record twice.
-- **A rule cannot loop over a list.** An offer per product, such as three for two, needs its own engine that evaluates each line. `contains` only finds an item that is equal as a whole.
-- **A rule compares one fact with a fixed value.** To compare two facts, such as the days that stock lasts against the days before it expires, put both in one object and write a custom operator.
-- **Rules do not calculate.** The application computes totals, days to expiry and the final price. A rule decides which offer applies.
+- **Validation can cost more than the rules.** In the advanced scenario, checking the 5,000 records with `parseFacts` alone took about 1.1 ms, and evaluating them without it about 0.7 ms. Validate data that comes from outside, and do not validate the same record twice.
+- **`some` answers whether, not which.** It finds whether any line of the cart has alcohol. An offer that needs an amount for each line, such as three for two, still needs an engine that evaluates each line.
+- **`valueFrom` compares two facts.** A product is marked down when its days of stock are more than its days to expiry, without a custom operator.
+- **Rules do not calculate, on purpose.** The application computes totals, days of stock and days to expiry. This keeps rules readable as data and evaluations repeatable, because they never read the clock.
 - **Write money in cents.** Whole numbers avoid the rounding errors of decimals.
 - **`requireActions` fits decisions that must be carried out.** A rule whose outcome type has no action then fails when the engine is created, not on the shop floor.
+
+### Online store
+
+| Scenario                                                          | What it does                                                          |   Median time |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------- | ------------: |
+| [Basic](./tests/industries/ecommerce/basic.test.ts)               | Shipping options of one order.                                        | 0.5 to 0.7 µs |
+| [Intermediate](./tests/industries/ecommerce/intermediate.test.ts) | Fraud screening of one order, with the `first` strategy.              | 0.6 to 0.8 µs |
+| [Advanced](./tests/industries/ecommerce/advanced.test.ts)         | Validates 1,000 paid orders and runs their actions with stored rules. |        1.5 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions of the advanced scenario call no real system, so its time is the cost of Rulix and of the validation. In a real store, the systems that the actions call decide how long an order takes: actions run one at a time.
+
+#### What these scenarios show
+
+- **A missing fact does not slip through `notIn`.** An order without a card country is reviewed, because `notIn` is the exact opposite of `in`. When a rule should apply only if a fact is present, add `exists`.
+- **`ignoreCase` accepts what people type.** A coupon typed as `double` matches `DOUBLE`. Spaces are not ignored, so trim text in your Zod schema.
+- **A failed action can be retried without repeating the others.** `ActionFailedError` lists the finished rules in `completedRuleIds`, and `run` skips them with `skipRuleIds`. Nothing is undone, and Rulix cannot know how far the failed action got. If your process can stop halfway, make each action safe to repeat.
+- **`group` chooses between alternatives.** An order earns double or normal points, never both, while every other rule still applies.
+- **`explain` answers support questions.** It shows which rule sent an order to review and the value that it read.
 
 ## Contributing
 

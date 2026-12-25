@@ -21,10 +21,13 @@ export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
 /**
  * Name of an operator that rules can use without registering it. Custom operators cannot reuse it.
  *
- * A missing fact value never matches, not even with the negated operators `notEqual`, `notIn` and
- * `notContains`. Values of a type that an operator does not support do not match either. Nothing is
- * converted: the number `1` and the string `"1"` are different values. Text is case-sensitive.
+ * A missing fact value does not match, and neither does a value of a type that the operator does not
+ * support. `notEqual`, `notIn` and `notContains` are the exact opposite of `equal`, `in` and
+ * `contains`, so they do match in those cases. Nothing is converted: the number `1` and the string
+ * `"1"` are different values. Text is case-sensitive unless the condition sets `ignoreCase`.
  *
+ * - `exists`: whether the fact is present, with `value: true`, or absent, with `value: false`. A
+ *   `null` fact counts as absent.
  * - `equal`, `notEqual`: compare by content, including arrays and objects.
  * - `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`: compare two numbers, or two
  *   strings by their UTF-16 code units, which orders ISO 8601 dates of the same format.
@@ -34,6 +37,7 @@ export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
  * - `startsWith`, `endsWith`: whether a text fact starts or ends with the text `value`.
  */
 export type BuiltInOperator =
+  | "exists"
   | "equal"
   | "notEqual"
   | "greaterThan"
@@ -64,34 +68,41 @@ const text =
   (actual, expected) =>
     typeof actual === "string" && typeof expected === "string" && holds(actual, expected);
 
-// `undefined` means that the values cannot be searched, so neither the operator nor its negation
-// can hold.
-const isOneOf = (actual: FactValue, expected: JsonValue): boolean | undefined =>
-  actual === undefined || !isList(expected)
-    ? undefined
-    : expected.some((item) => isEqual(actual, item));
+const isOneOf = (actual: FactValue, expected: JsonValue): boolean =>
+  isList(expected) && expected.some((item) => isEqual(actual, item));
 
-const includes = (actual: FactValue, expected: JsonValue): boolean | undefined => {
+const includes = (actual: FactValue, expected: JsonValue): boolean => {
   if (typeof actual === "string") {
-    return typeof expected === "string" ? actual.includes(expected) : undefined;
+    return typeof expected === "string" && actual.includes(expected);
   }
-  return isList(actual) ? actual.some((item) => isEqual(item, expected)) : undefined;
+  return isList(actual) && actual.some((item) => isEqual(item, expected));
 };
 
 const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
+  exists: (actual, expected) => (actual !== undefined && actual !== null) === expected,
   equal: (actual, expected) => isEqual(actual, expected),
-  notEqual: (actual, expected) => actual !== undefined && !isEqual(actual, expected),
+  notEqual: (actual, expected) => !isEqual(actual, expected),
   greaterThan: ordering((actual, expected) => actual > expected),
   greaterThanOrEqual: ordering((actual, expected) => actual >= expected),
   lessThan: ordering((actual, expected) => actual < expected),
   lessThanOrEqual: ordering((actual, expected) => actual <= expected),
-  in: (actual, expected) => isOneOf(actual, expected) === true,
-  notIn: (actual, expected) => isOneOf(actual, expected) === false,
-  contains: (actual, expected) => includes(actual, expected) === true,
-  notContains: (actual, expected) => includes(actual, expected) === false,
+  in: (actual, expected) => isOneOf(actual, expected),
+  notIn: (actual, expected) => !isOneOf(actual, expected),
+  contains: (actual, expected) => includes(actual, expected),
+  notContains: (actual, expected) => !includes(actual, expected),
   startsWith: text((actual, expected) => actual.startsWith(expected)),
   endsWith: text((actual, expected) => actual.endsWith(expected)),
 };
+
+/** Operators that hold when there is nothing to compare with. */
+export const NEGATED_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>([
+  "notEqual",
+  "notIn",
+  "notContains",
+]);
+
+/** Operators whose expected value must be a list. */
+export const LIST_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>(["in", "notIn"]);
 
 /** Finds an operator by the name used in a rule. */
 export type OperatorLookup = (name: string) => Operator;
