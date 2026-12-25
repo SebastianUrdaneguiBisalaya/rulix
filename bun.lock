@@ -21,18 +21,18 @@
     },
     "packages/core": {
       "name": "@rulix/core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@rulix/errors": "workspace:^",
       },
     },
     "packages/errors": {
       "name": "@rulix/errors",
-      "version": "0.0.0",
+      "version": "0.1.0",
     },
     "packages/validation": {
       "name": "@rulix/validation",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@rulix/core": "workspace:^",
         "@rulix/errors": "workspace:^",

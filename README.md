@@ -4,9 +4,6 @@
 
 A project-agnostic rules engine for TypeScript. Keep business decisions as data, and evaluate them anywhere JavaScript runs.
 
-> [!IMPORTANT]
-> The packages are not on npm yet.
-
 ## Why Rulix
 
 - **Rules as data.** Rules are plain JSON, so you can store, version and edit them without a deployment.
