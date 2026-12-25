@@ -1,3 +1,5 @@
+import { createActionRunner } from "./actions";
+import type { Action } from "./actions";
 import { compileRules } from "./compile-rules";
 import { createOperatorLookup } from "./operators";
 import type { Operator } from "./operators";
@@ -22,6 +24,11 @@ export interface EngineOptions {
    * the names in `BuiltInOperator`. An error thrown by an operator reaches the caller of `evaluate` as is.
    */
   readonly operators?: Readonly<Record<string, Operator>>;
+  /**
+   * Actions that {@link Engine.run} runs. An outcome runs the action named as its `type`; an outcome
+   * without one is only returned.
+   */
+  readonly actions?: Readonly<Record<string, Action>>;
 }
 
 /** A set of rules ready to be evaluated. */
@@ -31,9 +38,20 @@ export interface Engine {
    * the following rules see.
    *
    * Rules with a higher priority are evaluated first. Rules with the same priority are evaluated in
-   * the order they were given. The facts are not mutated.
+   * the order they were given. The facts are not mutated. No action is run.
    */
   readonly evaluate: (facts: Facts) => EvaluationResult;
+  /**
+   * Evaluates the rules and then runs the actions of the matching ones, one at a time, in the order
+   * of the outcomes. Actions cannot change which rules match.
+   *
+   * @returns The same result as `evaluate`, once every action has finished.
+   *
+   * The promise is rejected with `ActionFailedError` when an action fails. The actions after it are
+   * not run, and what the previous ones did is not undone. It is rejected with the error of
+   * `evaluate` when the evaluation fails, and then no action is run.
+   */
+  readonly run: (facts: Facts) => Promise<EvaluationResult>;
 }
 
 // A caller that changes a returned outcome must not change the next evaluations.
@@ -62,23 +80,37 @@ const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
  * // [{ ruleId: "ten-percent-off", type: "discount", params: { percent: 10 } }]
  * ```
  */
-export const createEngine = ({ rules, strategy = "all", operators }: EngineOptions): Engine => {
+export const createEngine = ({
+  rules,
+  strategy = "all",
+  operators,
+  actions,
+}: EngineOptions): Engine => {
   const compiled = [...compileRules(rules, createOperatorLookup(operators))];
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
 
-  return {
-    evaluate: (facts) => {
-      if (strategy === "first") {
-        const match = compiled.find(({ matches }) => matches(facts));
-        return { outcomes: match === undefined ? [] : [copyOutcome(match.outcome)] };
-      }
+  const runActions = createActionRunner(actions);
 
-      return {
-        outcomes: compiled
-          .filter(({ matches }) => matches(facts))
-          .map(({ outcome }) => copyOutcome(outcome)),
-      };
+  const evaluate = (facts: Facts): EvaluationResult => {
+    if (strategy === "first") {
+      const match = compiled.find(({ matches }) => matches(facts));
+      return { outcomes: match === undefined ? [] : [copyOutcome(match.outcome)] };
+    }
+
+    return {
+      outcomes: compiled
+        .filter(({ matches }) => matches(facts))
+        .map(({ outcome }) => copyOutcome(outcome)),
+    };
+  };
+
+  return {
+    evaluate,
+    run: async (facts) => {
+      const result = evaluate(facts);
+      await runActions(result.outcomes, facts);
+      return result;
     },
   };
 };
