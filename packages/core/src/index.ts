@@ -5,6 +5,8 @@ export {
   UnknownOperatorError,
 } from "@rulix/errors";
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
+export { createEngine } from "./create-engine";
+export type { Engine, EngineOptions, Strategy } from "./create-engine";
 export { readFact } from "./fact-path";
 export type { BuiltInOperator, Operator } from "./operators";
 export type {
