@@ -52,6 +52,15 @@ export interface EngineOptions {
   readonly requireActions?: boolean;
 }
 
+/** Options of {@link Engine.run}. */
+export interface RunOptions {
+  /**
+   * Rules whose actions are not run, although their outcomes are returned. To retry after an
+   * `ActionFailedError`, pass its `completedRuleIds`.
+   */
+  readonly skipRuleIds?: readonly string[];
+}
+
 /** A set of rules ready to be evaluated. */
 export interface Engine {
   /**
@@ -59,7 +68,8 @@ export interface Engine {
    * the following rules see.
    *
    * Rules with a higher priority are evaluated first. Rules with the same priority are evaluated in
-   * the order they were given. The facts are not mutated. No action is run.
+   * the order they were given. Of the rules with the same `group`, only the first match counts. The
+   * facts are not mutated. No action is run.
    */
   readonly evaluate: (facts: Facts) => EvaluationResult;
   /**
@@ -71,8 +81,20 @@ export interface Engine {
    * The promise is rejected with `ActionFailedError` when an action fails. The actions after it are
    * not run, and what the previous ones did is not undone. It is rejected with the error of
    * `evaluate` when the evaluation fails, and then no action is run.
+   *
+   * @example
+   * ```ts
+   * try {
+   *   await engine.run(facts);
+   * } catch (error) {
+   *   if (error instanceof ActionFailedError) {
+   *     // Later, continue with the action that failed.
+   *     await engine.run(facts, { skipRuleIds: error.completedRuleIds });
+   *   }
+   * }
+   * ```
    */
-  readonly run: (facts: Facts) => Promise<EvaluationResult>;
+  readonly run: (facts: Facts, options?: RunOptions) => Promise<EvaluationResult>;
   /**
    * Evaluates like `evaluate` and also says why each rule matched or not. Only what was evaluated is
    * explained: a group stops as soon as its result is known, and the `first` strategy stops at the
@@ -94,14 +116,22 @@ const explainRules = (
 ): ExplainedResult => {
   const outcomes: RuleOutcome[] = [];
   const explanation: RuleExplanation[] = [];
+  const settledGroups = new Set<string>();
 
-  for (const { explain, outcome } of rules) {
+  for (const { explain, group, outcome } of rules) {
+    if (group !== undefined && settledGroups.has(group)) {
+      continue;
+    }
+
     const condition = explain(facts);
     explanation.push({ ruleId: outcome.ruleId, matched: condition.result, condition });
 
     if (condition.result) {
       outcomes.push(copyOutcome(outcome));
 
+      if (group !== undefined) {
+        settledGroups.add(group);
+      }
       if (strategy === "first") {
         break;
       }
@@ -167,9 +197,17 @@ export const createEngine = ({
 
     const outcomes: RuleOutcome[] = [];
 
-    for (const { matches, outcome } of compiled) {
-      if (matches(facts)) {
+    // Created only when a group matches, so that rules without groups pay nothing for it.
+    let settledGroups: Set<string> | undefined;
+
+    for (const { matches, group, outcome } of compiled) {
+      if ((group === undefined || settledGroups?.has(group) !== true) && matches(facts)) {
         outcomes.push(copyOutcome(outcome));
+
+        if (group !== undefined) {
+          settledGroups ??= new Set();
+          settledGroups.add(group);
+        }
       }
     }
 
@@ -179,9 +217,9 @@ export const createEngine = ({
   return {
     evaluate,
     explain: (facts) => explainRules(compiled, strategy, facts),
-    run: async (facts) => {
+    run: async (facts, { skipRuleIds = [] } = {}) => {
       const result = evaluate(facts);
-      await runActions(result.outcomes, facts);
+      await runActions(result.outcomes, facts, skipRuleIds);
       return result;
     },
   };

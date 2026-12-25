@@ -1,15 +1,22 @@
 import { InvalidRuleError, RulixError } from "@rulix/errors";
 
 import { parseFactPath, resolveFactPath } from "./fact-path";
+import { foldCase } from "./fold-case";
+import { isList } from "./is-list";
+import { LIST_OPERATORS, NEGATED_OPERATORS } from "./operators";
 import type { OperatorLookup } from "./operators";
 import { toJson } from "./to-json";
 import type {
   ComparisonCondition,
   Condition,
   ConditionExplanation,
+  FactComparisonCondition,
   Facts,
+  FactValue,
+  ItemExplanation,
   Rule,
   RuleOutcome,
+  SomeCondition,
 } from "./types";
 
 /** Decides whether the facts meet a compiled condition. */
@@ -30,6 +37,7 @@ export interface CompiledCondition {
 /** A rule that was checked and turned into functions. */
 export interface CompiledRule {
   readonly priority: number;
+  readonly group: string | undefined;
   readonly matches: Predicate;
   readonly explain: Explainer;
   readonly outcome: RuleOutcome;
@@ -47,15 +55,15 @@ interface Context {
 const isObject = (value: object): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const CONDITION_KEYS = ["all", "any", "not", "fact"] as const;
+const CONDITION_KEYS = ["all", "any", "not", "some", "fact"] as const;
 
 const isName = (value: string): boolean => typeof value === "string" && value !== "";
 
 const compileComparison = (
-  condition: ComparisonCondition,
+  condition: ComparisonCondition | FactComparisonCondition,
   { fail, getOperator }: Context,
 ): CompiledCondition => {
-  const { fact, operator, value } = condition;
+  const { fact, operator, ignoreCase = false } = condition;
 
   if (!isName(fact)) {
     throw fail("`fact` must be a non-empty string");
@@ -63,22 +71,122 @@ const compileComparison = (
   if (!isName(operator)) {
     throw fail("`operator` must be a non-empty string");
   }
-  if (value === undefined) {
-    throw fail(`the comparison of "${fact}" has no \`value\``);
+  if (typeof ignoreCase !== "boolean") {
+    throw fail("`ignoreCase` must be a boolean");
+  }
+  if (Object.hasOwn(condition, "value") === Object.hasOwn(condition, "valueFrom")) {
+    throw fail(`the comparison of "${fact}" needs either \`value\` or \`valueFrom\``);
   }
 
   const segments = parseFactPath(fact);
   const compare = getOperator(operator);
+  const prepare = (value: FactValue): FactValue => (ignoreCase ? foldCase(value) : value);
+  const options = ignoreCase ? { ignoreCase } : {};
+
+  if ("valueFrom" in condition) {
+    const { valueFrom } = condition;
+
+    if (!isName(valueFrom)) {
+      throw fail("`valueFrom` must be a non-empty string");
+    }
+
+    const otherSegments = parseFactPath(valueFrom);
+    const withoutOther = NEGATED_OPERATORS.has(operator);
+    const matches: Predicate = (facts) => {
+      const expected = toJson(prepare(resolveFactPath(facts, otherSegments)));
+      return expected === undefined
+        ? withoutOther
+        : compare(prepare(resolveFactPath(facts, segments)), expected);
+    };
+
+    return {
+      matches,
+      explain: (facts) => {
+        const actual = toJson(resolveFactPath(facts, segments));
+        const expected = toJson(resolveFactPath(facts, otherSegments));
+
+        return {
+          fact,
+          operator,
+          valueFrom,
+          ...options,
+          result: matches(facts),
+          ...(actual === undefined ? {} : { actual }),
+          ...(expected === undefined ? {} : { expected }),
+        };
+      },
+    };
+  }
+
+  const { value } = condition;
+
+  if (value === undefined) {
+    throw fail(`the comparison of "${fact}" has no \`value\``);
+  }
+  if (LIST_OPERATORS.has(operator) && !isList(value)) {
+    throw fail(`the operator "${operator}" needs a list as its \`value\``);
+  }
+
+  const expected = ignoreCase ? (toJson(foldCase(value)) ?? null) : value;
+  const matches: Predicate = ignoreCase
+    ? (facts) => compare(foldCase(resolveFactPath(facts, segments)), expected)
+    : (facts) => compare(resolveFactPath(facts, segments), expected);
 
   return {
-    matches: (facts) => compare(resolveFactPath(facts, segments), value),
+    matches,
     explain: (facts) => {
-      const read = resolveFactPath(facts, segments);
-      const result = compare(read, value);
-      const actual = toJson(read);
-      const comparison = { fact, operator, value: toJson(value) ?? null, result };
+      const result = matches(facts);
+      const actual = toJson(resolveFactPath(facts, segments));
+      const comparison = { fact, operator, value: toJson(value) ?? null, ...options, result };
 
       return actual === undefined ? comparison : { ...comparison, actual };
+    },
+  };
+};
+
+const isFacts = (value: FactValue): value is Facts =>
+  typeof value === "object" && value !== null && !isList(value);
+
+const compileSome = ({ some, where }: SomeCondition, context: Context): CompiledCondition => {
+  if (!isName(some)) {
+    throw context.fail("`some` must be a non-empty string");
+  }
+
+  const segments = parseFactPath(some);
+  const nested = compileCondition(where, context);
+
+  return {
+    matches: (facts) => {
+      const list = resolveFactPath(facts, segments);
+
+      if (isList(list)) {
+        for (const item of list) {
+          if (isFacts(item) && nested.matches(item)) {
+            return true;
+          }
+        }
+      }
+
+      return false;
+    },
+    explain: (facts) => {
+      const list = resolveFactPath(facts, segments);
+      const items: ItemExplanation[] = [];
+
+      if (isList(list)) {
+        for (const [index, item] of list.entries()) {
+          if (isFacts(item)) {
+            const condition = nested.explain(item);
+            items.push({ index, condition });
+
+            if (condition.result) {
+              return { result: true, some, items };
+            }
+          }
+        }
+      }
+
+      return { result: false, some, items };
     },
   };
 };
@@ -143,7 +251,7 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
   }
 
   if (kinds !== 1) {
-    throw fail("a condition needs exactly one of `all`, `any`, `not` or `fact`");
+    throw fail("a condition needs exactly one of `all`, `any`, `not`, `some` or `fact`");
   }
   if ("all" in condition) {
     const nested = compileGroup(condition.all, context);
@@ -177,18 +285,24 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
       },
     };
   }
+  if ("some" in condition) {
+    return compileSome(condition, context);
+  }
   return compileComparison(condition, context);
 };
 
 const compileRule = (rule: Rule, context: Context): CompiledRule => {
   const { fail } = context;
-  const { id, priority = 0, when, then } = rule;
+  const { id, priority = 0, group, when, then } = rule;
 
   if (!isName(id)) {
     throw fail("`id` must be a non-empty string");
   }
   if (!Number.isFinite(priority)) {
     throw fail("`priority` must be a finite number");
+  }
+  if (group !== undefined && !isName(group)) {
+    throw fail("`group` must be a non-empty string");
   }
   if (!isObject(then) || !isName(then.type)) {
     throw fail("`then.type` must be a non-empty string");
@@ -197,6 +311,7 @@ const compileRule = (rule: Rule, context: Context): CompiledRule => {
   try {
     return {
       priority,
+      group,
       ...compileCondition(when, context),
       outcome: { ...then, ruleId: id },
     };

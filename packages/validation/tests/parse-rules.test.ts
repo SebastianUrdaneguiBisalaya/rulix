@@ -34,6 +34,15 @@ describe("parseRules", () => {
       then: { type: "approve", params: { tags: ["a", null], limits: { days: 2 } } },
     },
     rule,
+    {
+      id: "expressive",
+      group: "offers",
+      when: {
+        some: "cart.lines",
+        where: { fact: "price", operator: "lessThan", valueFrom: "list", ignoreCase: true },
+      },
+      then,
+    },
   ];
 
   test("returns valid rules, typed for the engine and unchanged", () => {
@@ -75,6 +84,12 @@ describe("parseRules", () => {
     [{ ...rule, when: { ...comparison, extra: 1 } }, "0.when"],
     [{ ...rule, when: { fact: "a", operator: "equal" } }, "0.when.value"],
     [{ ...rule, when: { ...comparison, fact: 1 } }, "0.when.fact"],
+    [{ ...rule, when: { ...comparison, valueFrom: "a" } }, "0.when"],
+    [{ ...rule, when: { fact: "a", operator: "equal", valueFrom: 1 } }, "0.when.valueFrom"],
+    [{ ...rule, when: { ...comparison, ignoreCase: "yes" } }, "0.when.ignoreCase"],
+    [{ ...rule, when: { some: "a" } }, "0.when.where"],
+    [{ ...rule, when: { some: "a", where: { not: {} } } }, "0.when.where.not"],
+    [{ ...rule, group: "" }, "0.group"],
     [{ ...rule, when: { any: [comparison, { not: { fact: "a" } }] } }, "0.when.any.1.not.operator"],
   ])("rejects the rule %j at %s", (invalid, path) => {
     expect(pathsOf([invalid])).toContain(path);

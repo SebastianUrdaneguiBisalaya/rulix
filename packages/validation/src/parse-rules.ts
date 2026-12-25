@@ -8,7 +8,9 @@ import { toIssues } from "./to-issues";
 // Unknown keys are rejected everywhere, so that a misspelled one such as `priorty` is not ignored.
 const name = z.string().min(1);
 
-const comparisonSchema = z.strictObject({ fact: name, operator: name, value: z.json() });
+const comparison = { fact: name, operator: name, ignoreCase: z.boolean().optional() };
+const valueComparisonSchema = z.strictObject({ ...comparison, value: z.json() });
+const factComparisonSchema = z.strictObject({ ...comparison, valueFrom: name });
 
 const isObject = (value: object): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,12 +31,15 @@ const conditionSchema: z.ZodType<Condition> = z
       ? Object.keys(conditionSchemas).filter((key) => Object.hasOwn(condition, key))
       : [];
     const [kind] = kinds;
-    const schema = kinds.length === 1 && kind !== undefined && conditionSchemas[kind];
+    const schema =
+      kind === "fact" && Object.hasOwn(condition, "valueFrom")
+        ? factComparisonSchema
+        : kind !== undefined && conditionSchemas[kind];
 
-    if (!schema) {
+    if (kinds.length !== 1 || !schema) {
       context.addIssue({
         code: "custom",
-        message: "A condition needs exactly one of `all`, `any`, `not` or `fact`",
+        message: "A condition needs exactly one of `all`, `any`, `not`, `some` or `fact`",
       });
       return;
     }
@@ -46,12 +51,14 @@ const conditionSchemas: Readonly<Record<string, z.ZodType<object>>> = {
   all: z.strictObject({ all: z.array(conditionSchema) }),
   any: z.strictObject({ any: z.array(conditionSchema) }),
   not: z.strictObject({ not: conditionSchema }),
-  fact: comparisonSchema,
+  some: z.strictObject({ some: name, where: conditionSchema }),
+  fact: valueComparisonSchema,
 };
 
 const ruleSchema = z.strictObject({
   id: name,
   priority: z.number().optional(),
+  group: name.optional(),
   when: conditionSchema,
   then: z.strictObject({ type: name, params: z.record(z.string(), z.json()).optional() }),
 });

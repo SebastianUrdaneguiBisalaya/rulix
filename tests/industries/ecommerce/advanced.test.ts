@@ -9,7 +9,7 @@
  * - Every order is invoiced first.
  * - An order with a gift is packed as a gift.
  * - The coupon DOUBLE, however it is typed, doubles the loyalty points on weekends.
- * - Every other order with a customer account earns the normal points.
+ * - Otherwise, an order with a customer account earns the normal points.
  * - The warehouse is notified last.
  *
  * Expected result: the right work in the right order for each order, nothing done for an invalid
@@ -35,10 +35,11 @@ const storedRules = JSON.stringify([
   },
   {
     id: "double-points",
+    group: "points",
     priority: 40,
     when: {
       all: [
-        { fact: "coupon", operator: "equal", value: "DOUBLE" },
+        { fact: "coupon", operator: "equal", value: "DOUBLE", ignoreCase: true },
         { fact: "paidAt", operator: "isWeekend", value: true },
       ],
     },
@@ -46,20 +47,9 @@ const storedRules = JSON.stringify([
   },
   {
     id: "points",
+    group: "points",
     priority: 30,
-    when: {
-      all: [
-        { fact: "customerId", operator: "notEqual", value: null },
-        {
-          not: {
-            all: [
-              { fact: "coupon", operator: "equal", value: "DOUBLE" },
-              { fact: "paidAt", operator: "isWeekend", value: true },
-            ],
-          },
-        },
-      ],
-    },
+    when: { fact: "customerId", operator: "exists", value: true },
     then: { type: "points", params: { multiplier: 1 } },
   },
   { id: "warehouse", priority: 0, when: { all: [] }, then: { type: "warehouse" } },
@@ -67,8 +57,7 @@ const storedRules = JSON.stringify([
 
 const orderSchema = z.object({
   id: z.string().min(1),
-  // Text comparisons are case-sensitive, so what people type is normalized here.
-  coupon: z.string().trim().toUpperCase().optional(),
+  coupon: z.string().trim().optional(),
   customerId: z.string().optional(),
   gift: z.boolean().default(false),
   paidAt: z.iso.datetime(),
@@ -80,23 +69,17 @@ const isWeekend: Operator = (actual, expected) =>
 
 const rules = parseRules(z.json().parse(JSON.parse(storedRules)));
 
-/** The other systems. They remember what they did, so that a retry does not do it twice. */
+/** The other systems, any of which can be down. */
 const createSystems = () => {
-  const done = new Set<string>();
   const log: string[] = [];
   const down = new Set<string>();
 
-  const call: Action = async ({ type, params }, facts) => {
-    const key = `${type} ${JSON.stringify(facts["id"])}`;
+  const call: Action = async ({ type, params }) => {
     await Promise.resolve();
 
     if (down.has(type)) {
       throw new RangeError(`${type} is not available`);
     }
-    if (done.has(key)) {
-      return;
-    }
-    done.add(key);
     log.push(params === undefined ? type : `${type} x${JSON.stringify(params["multiplier"])}`);
   };
 
@@ -111,7 +94,8 @@ const createPipeline = (call: Action): Engine =>
     requireActions: true,
   });
 
-const handlePaid = (engine: Engine, order: JsonValue) => engine.run(parseFacts(orderSchema, order));
+const handlePaid = (engine: Engine, order: JsonValue, skipRuleIds: readonly string[] = []) =>
+  engine.run(parseFacts(orderSchema, order), { skipRuleIds });
 
 // 2026-12-26 is a Saturday.
 const order = { id: "A-1", customerId: "C-9", coupon: " double ", paidAt: "2026-12-26T10:00:00Z" };
@@ -134,7 +118,6 @@ describe("online store, advanced", () => {
 
     await handlePaid(createPipeline(systems.call), input);
 
-    // `notEqual` does not match a missing value, so a guest earns no points.
     expect(systems.log).toEqual([...expected]);
   });
 
@@ -164,7 +147,7 @@ describe("online store, advanced", () => {
     expect(systems.log).toEqual(["invoice"]);
 
     systems.down.clear();
-    await handlePaid(engine, order);
+    await handlePaid(engine, order, failure?.completedRuleIds);
 
     expect(systems.log).toEqual(["invoice", "points x2", "warehouse"]);
   });

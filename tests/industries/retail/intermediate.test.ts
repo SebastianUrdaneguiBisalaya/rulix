@@ -13,8 +13,8 @@
  * Expected result: a forbidden sale is blocked with its reason. Otherwise the receipt has the right
  * total in cents.
  *
- * A rule reads one set of facts and cannot loop over the lines of a cart, so the cart and each line
- * are evaluated by their own engine, and the application adds up the amounts.
+ * `some` finds whether any line has alcohol. The beverage offer needs an amount for each line, so the
+ * lines have their own engine, and the application adds up the amounts.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -35,7 +35,10 @@ type Sale = {
   readonly lines: readonly Line[];
 };
 
-const alcohol = { fact: "cart.categories", operator: "contains", value: "alcohol" };
+const alcohol = {
+  some: "cart.lines",
+  where: { fact: "category", operator: "equal", value: "alcohol" },
+};
 
 const legal = createEngine({
   strategy: "first",
@@ -104,8 +107,7 @@ const lineCents = (line: Line): number => {
 };
 
 const checkout = ({ age, hour, coupons, lines }: Sale) => {
-  const categories = lines.map(({ category }) => category);
-  const [block] = legal.evaluate({ cart: { categories }, customer: { age }, hour }).outcomes;
+  const [block] = legal.evaluate({ cart: { lines }, customer: { age }, hour }).outcomes;
 
   if (block !== undefined) {
     return { blockedBy: block.ruleId };

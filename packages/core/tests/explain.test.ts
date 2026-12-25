@@ -67,7 +67,7 @@ describe("engine.explain", () => {
     const value = ["a"];
     const input = { tags: ["a"] };
     const condition = explain({ fact: "tags", operator: "equal", value }, input)?.condition;
-    const comparison = condition !== undefined && "fact" in condition ? condition : undefined;
+    const comparison = condition !== undefined && "value" in condition ? condition : undefined;
 
     expect(comparison).toMatchObject({ actual: ["a"], value: ["a"] });
     expect(comparison?.actual).not.toBe(input.tags);

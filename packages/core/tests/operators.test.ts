@@ -30,6 +30,10 @@ const matching: Case[] = [
   ["contains", "invoice 42", "voice"],
   ["notContains", ["a"], "b"],
   ["notContains", "invoice", "order"],
+  ["notContains", "a1", 1],
+  ["notContains", 12, 1],
+  ["exists", 0, true],
+  ["exists", null, false],
   ["startsWith", "PE-LIM", "PE-"],
   ["endsWith", "report.pdf", ".pdf"],
 ];
@@ -54,18 +58,18 @@ const notMatching: Case[] = [
   ["lessThanOrEqual", [1], 1],
   ["in", "a", "abc"],
   ["in", "PE", [["PE"]]],
-  ["notIn", "a", "abc"],
   ["notIn", "a", ["a"]],
   ["contains", "a1", 1],
   ["contains", 12, 1],
   ["contains", { a: 1 }, "a"],
   ["contains", "Invoice", "invoice"],
-  ["notContains", "a1", 1],
-  ["notContains", 12, 1],
   ["notContains", ["a"], "a"],
   ["startsWith", ["PE-LIM"], "PE-"],
   ["startsWith", "PE-LIM", 1],
   ["endsWith", null, "null"],
+  ["exists", null, true],
+  ["exists", "a", false],
+  ["exists", "a", "true"],
 ];
 
 describe("built-in operators", () => {
@@ -77,24 +81,28 @@ describe("built-in operators", () => {
     expect(getOperator(name)(actual, expected)).toBe(false);
   });
 
-  const names: Record<BuiltInOperator, JsonValue> = {
-    equal: null,
-    notEqual: 1,
-    greaterThan: 1,
-    greaterThanOrEqual: 1,
-    lessThan: 1,
-    lessThanOrEqual: 1,
-    in: [null],
-    notIn: [1],
-    contains: "a",
-    notContains: "a",
-    startsWith: "a",
-    endsWith: "a",
+  const missing: Record<BuiltInOperator, [JsonValue, boolean]> = {
+    exists: [true, false],
+    equal: [null, false],
+    greaterThan: [1, false],
+    greaterThanOrEqual: [1, false],
+    lessThan: [1, false],
+    lessThanOrEqual: [1, false],
+    in: [[null], false],
+    contains: ["a", false],
+    startsWith: ["a", false],
+    endsWith: ["a", false],
+    notEqual: [null, true],
+    notIn: [[null], true],
+    notContains: ["a", true],
   };
 
-  test.each(Object.entries(names))("%s never matches a missing value", (name, expected) => {
-    expect(getOperator(name)(undefined, expected)).toBe(false);
-  });
+  test.each(Object.entries(missing))(
+    "%s defines what a missing value does",
+    (name, [expected, holds]) => {
+      expect(getOperator(name)(undefined, expected)).toBe(holds);
+    },
+  );
 
   test.each(["between", "toString", "__proto__", ""])("rejects the unknown operator %p", (name) => {
     expect(() => getOperator(name)).toThrow(UnknownOperatorError);

@@ -15,8 +15,12 @@ import type { Facts, RuleOutcome } from "./types";
  */
 export type Action = (outcome: RuleOutcome, facts: Facts) => void | Promise<void>;
 
-/** Runs the actions of the outcomes. */
-export type ActionRunner = (outcomes: readonly RuleOutcome[], facts: Facts) => Promise<void>;
+/** Runs the actions of the outcomes, except those of the rules in `skipRuleIds`. */
+export type ActionRunner = (
+  outcomes: readonly RuleOutcome[],
+  facts: Facts,
+  skipRuleIds: readonly string[],
+) => Promise<void>;
 
 /** How strictly the names of the actions must agree with the outcome types of the rules. */
 export interface ActionChecks {
@@ -60,7 +64,11 @@ export const createActionRunner = (
     }
   }
 
-  const runOne = async (outcome: RuleOutcome, facts: Facts): Promise<void> => {
+  const runOne = async (
+    outcome: RuleOutcome,
+    facts: Facts,
+    completed: ReadonlySet<string>,
+  ): Promise<void> => {
     const action = byName.get(outcome.type);
 
     if (action === undefined) {
@@ -73,15 +81,24 @@ export const createActionRunner = (
       throw new ActionFailedError({
         ruleId: outcome.ruleId,
         action: outcome.type,
+        completedRuleIds: [...completed],
         cause: error instanceof Error ? error : new Error(String(error)),
       });
     }
   };
 
   // Each action waits for the previous one, and a failure skips the rest of the chain.
-  return (outcomes, facts) =>
-    outcomes.reduce<Promise<void>>(async (previous, outcome) => {
+  return async (outcomes, facts, skipRuleIds) => {
+    // The skipped rules were completed before, so a second failure still reports them.
+    const completed = new Set(skipRuleIds);
+
+    await outcomes.reduce<Promise<void>>(async (previous, outcome) => {
       await previous;
-      await runOne(outcome, facts);
+
+      if (!completed.has(outcome.ruleId)) {
+        await runOne(outcome, facts, completed);
+        completed.add(outcome.ruleId);
+      }
     }, Promise.resolve());
+  };
 };

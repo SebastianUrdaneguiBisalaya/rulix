@@ -108,6 +108,8 @@ export interface ActionFailedDetails {
   readonly ruleId: string;
   /** Name of the action. */
   readonly action: string;
+  /** Identifiers of the rules whose actions had already finished. Defaults to none. */
+  readonly completedRuleIds?: readonly string[];
   /** Error thrown by the action. */
   readonly cause: Error;
 }
@@ -122,12 +124,16 @@ export class ActionFailedError extends RulixError {
   /** Name of the action. */
   readonly action: string;
 
-  constructor({ ruleId, action, cause }: ActionFailedDetails) {
+  /** Identifiers of the rules whose actions had already finished, to skip them in a retry. */
+  readonly completedRuleIds: readonly string[];
+
+  constructor({ ruleId, action, completedRuleIds = [], cause }: ActionFailedDetails) {
     super(`Action "${action}" of rule "${ruleId}" failed: ${cause.message}`, {
       code: "ACTION_FAILED",
       cause,
     });
     this.ruleId = ruleId;
     this.action = action;
+    this.completedRuleIds = completedRuleIds;
   }
 }
