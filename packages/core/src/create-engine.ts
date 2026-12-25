@@ -1,9 +1,17 @@
 import { createActionRunner } from "./actions";
 import type { Action } from "./actions";
 import { compileRules } from "./compile-rules";
+import type { CompiledRule } from "./compile-rules";
 import { createOperatorLookup } from "./operators";
 import type { Operator } from "./operators";
-import type { EvaluationResult, Facts, Rule, RuleOutcome } from "./types";
+import type {
+  EvaluationResult,
+  ExplainedResult,
+  Facts,
+  Rule,
+  RuleExplanation,
+  RuleOutcome,
+} from "./types";
 
 /**
  * How many matching rules an evaluation returns.
@@ -52,10 +60,40 @@ export interface Engine {
    * `evaluate` when the evaluation fails, and then no action is run.
    */
   readonly run: (facts: Facts) => Promise<EvaluationResult>;
+  /**
+   * Evaluates like `evaluate` and also says why each rule matched or not. Only what was evaluated is
+   * explained: a group stops as soon as its result is known, and the `first` strategy stops at the
+   * first match. The result survives `JSON.stringify` and `JSON.parse`. No action is run.
+   */
+  readonly explain: (facts: Facts) => ExplainedResult;
 }
 
 // A caller that changes a returned outcome must not change the next evaluations.
 const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
+
+const explainRules = (
+  rules: readonly CompiledRule[],
+  strategy: Strategy,
+  facts: Facts,
+): ExplainedResult => {
+  const outcomes: RuleOutcome[] = [];
+  const explanation: RuleExplanation[] = [];
+
+  for (const { explain, outcome } of rules) {
+    const condition = explain(facts);
+    explanation.push({ ruleId: outcome.ruleId, matched: condition.result, condition });
+
+    if (condition.result) {
+      outcomes.push(copyOutcome(outcome));
+
+      if (strategy === "first") {
+        break;
+      }
+    }
+  }
+
+  return { outcomes, explanation };
+};
 
 /**
  * Creates an engine. The rules are checked and compiled here, once, so later changes to the array or
@@ -107,6 +145,7 @@ export const createEngine = ({
 
   return {
     evaluate,
+    explain: (facts) => explainRules(compiled, strategy, facts),
     run: async (facts) => {
       const result = evaluate(facts);
       await runActions(result.outcomes, facts);
