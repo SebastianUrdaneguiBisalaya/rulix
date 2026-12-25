@@ -47,6 +47,8 @@ interface Context {
 const isObject = (value: object): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const CONDITION_KEYS = ["all", "any", "not", "fact"] as const;
+
 const isName = (value: string): boolean => typeof value === "string" && value !== "";
 
 const compileComparison = (
@@ -94,6 +96,17 @@ const compileGroup = (
   return conditions.map((condition) => compileCondition(condition, context));
 };
 
+// A plain loop, because `every` and `some` need a new callback in every evaluation.
+const hasResult = (predicates: readonly Predicate[], facts: Facts, result: boolean): boolean => {
+  for (const matches of predicates) {
+    if (matches(facts) === result) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 // Explains conditions until one has the result that settles the group.
 const explainUntil = (
   conditions: readonly CompiledCondition[],
@@ -121,15 +134,22 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
     throw fail("a condition must be an object");
   }
 
-  const kinds = ["all", "any", "not", "fact"].filter((key) => Object.hasOwn(condition, key));
+  let kinds = 0;
 
-  if (kinds.length !== 1) {
+  for (const key of CONDITION_KEYS) {
+    if (Object.hasOwn(condition, key)) {
+      kinds += 1;
+    }
+  }
+
+  if (kinds !== 1) {
     throw fail("a condition needs exactly one of `all`, `any`, `not` or `fact`");
   }
   if ("all" in condition) {
     const nested = compileGroup(condition.all, context);
+    const predicates = nested.map(({ matches }) => matches);
     return {
-      matches: (facts) => nested.every(({ matches }) => matches(facts)),
+      matches: (facts) => !hasResult(predicates, facts, false),
       explain: (facts) => {
         const { settled, explanations } = explainUntil(nested, facts, false);
         return { result: !settled, all: explanations };
@@ -138,8 +158,9 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
   }
   if ("any" in condition) {
     const nested = compileGroup(condition.any, context);
+    const predicates = nested.map(({ matches }) => matches);
     return {
-      matches: (facts) => nested.some(({ matches }) => matches(facts)),
+      matches: (facts) => hasResult(predicates, facts, true),
       explain: (facts) => {
         const { settled, explanations } = explainUntil(nested, facts, true);
         return { result: settled, any: explanations };

@@ -5,7 +5,7 @@
 A project-agnostic rules engine for TypeScript. Keep business decisions as data, and evaluate them anywhere JavaScript runs.
 
 > [!IMPORTANT]
-> Rulix is in early development. The engine is not implemented and the packages are not on npm yet. The examples below show the planned API, which may change.
+> Rulix is in early development. The packages are not on npm yet, and the API may change.
 
 ## Why Rulix
 
@@ -138,6 +138,40 @@ const engine = createEngine({
   },
 });
 ```
+
+## Performance
+
+An engine does its expensive work once. `createEngine` checks every rule and turns it into functions, and `evaluate` only calls them. Create the engine when your rules change, and reuse it for every evaluation.
+
+| Rule set | Rules | `createEngine` | `evaluate` |
+| -------- | ----: | -------------: | ---------: |
+| Small    |    10 |         6.2 µs |    0.67 µs |
+| Medium   |   100 |          57 µs |     9.3 µs |
+| Large    | 1,000 |         613 µs |     118 µs |
+
+Measured with Bun 1.4.2 on an Apple M2 with macOS 27.0.1, from the TypeScript sources. Each figure is the median of seven runs of `bun run bench`. Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts.
+
+Each rule has up to five comparisons in nested `all`, `any` and `not` groups. Two of every three rules match, and every evaluation returns all the matches.
+
+### What the measurements show
+
+- **Evaluation grows with the number of rules.** Every rule is evaluated, so the time grows roughly with the rules. In these sets, ten times as many rules took 13 to 14 times as long. One evaluation of 1,000 rules takes about 0.12 ms.
+- **Creation costs five to nine evaluations.** Creating a new engine for every request adds that cost to each one.
+- **Order your conditions.** A group stops as soon as its result is known. Put the condition that most often settles it first.
+- **The `first` strategy can do less work**, because it stops at the first match. These figures use `all`, the default.
+- **`explain` is separate.** It records every condition it evaluates, so it does more work than `evaluate`. It was not measured; `evaluate` does none of that work.
+
+### What was optimized
+
+Profiling showed that evaluation spent its time reading facts and calling groups, and that creation spent part of its time on temporary arrays. Replacing those callbacks and arrays with plain loops changed the medians as follows:
+
+| Rule set | `createEngine` before |  after | `evaluate` before |   after |
+| -------- | --------------------: | -----: | ----------------: | ------: |
+| Small    |                7.4 µs | 6.2 µs |           0.78 µs | 0.67 µs |
+| Medium   |                 69 µs |  57 µs |           11.4 µs |  9.3 µs |
+| Large    |                790 µs | 613 µs |            135 µs |  118 µs |
+
+Two other ideas were tried and left out. Copying outcomes with `Object.assign` was slower than object spread. Caching parsed fact paths made creation about 15% faster, but the tried cache was never emptied, and the benchmark, which repeats four paths, favors it.
 
 ## Contributing
 

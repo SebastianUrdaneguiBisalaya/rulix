@@ -34,8 +34,15 @@ const readProperty = (value: FactValue, key: string): FactValue => {
 };
 
 /** Follows parsed segments through the facts. */
-export const resolveFactPath = (facts: Facts, segments: readonly string[]): FactValue =>
-  segments.reduce<FactValue>(readProperty, facts);
+export const resolveFactPath = (facts: Facts, segments: readonly string[]): FactValue => {
+  let value: FactValue = facts;
+
+  for (const segment of segments) {
+    value = readProperty(value, segment);
+  }
+
+  return value;
+};
 
 /**
  * Reads a value from the facts by its path, without mutating them.

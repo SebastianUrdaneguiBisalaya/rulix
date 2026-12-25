@@ -165,11 +165,15 @@ export const createEngine = ({
       return { outcomes: match === undefined ? [] : [copyOutcome(match.outcome)] };
     }
 
-    return {
-      outcomes: compiled
-        .filter(({ matches }) => matches(facts))
-        .map(({ outcome }) => copyOutcome(outcome)),
-    };
+    const outcomes: RuleOutcome[] = [];
+
+    for (const { matches, outcome } of compiled) {
+      if (matches(facts)) {
+        outcomes.push(copyOutcome(outcome));
+      }
+    }
+
+    return { outcomes };
   };
 
   return {
