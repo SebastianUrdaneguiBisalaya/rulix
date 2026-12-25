@@ -173,6 +173,29 @@ Profiling showed that evaluation spent its time reading facts and calling groups
 
 Two other ideas were tried and left out. Copying outcomes with `Object.assign` was slower than object spread. Caching parsed fact paths made creation about 15% faster, but the tried cache was never emptied, and the benchmark, which repeats four paths, favors it.
 
+## Industry examples
+
+Each industry has a basic, an intermediate and an advanced scenario in [`tests/industries`](./tests/industries). Each one explains its problem and rules, checks the results and prints how long it takes. They run with `bun run test`.
+
+### Supermarket
+
+| Scenario                                                       | What it does                                                          | Median time |
+| -------------------------------------------------------------- | --------------------------------------------------------------------- | ----------: |
+| [Basic](./tests/industries/retail/basic.test.ts)               | One checkout against 3 discount rules.                                |      0.4 µs |
+| [Intermediate](./tests/industries/retail/intermediate.test.ts) | A checkout with 50 lines: legal limits, offers per line and per cart. |   6 to 7 µs |
+| [Advanced](./tests/industries/retail/advanced.test.ts)         | Validates and reviews 5,000 perishable products with stored rules.    |      2.3 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. Times this short change between runs and machines.
+
+#### What these scenarios show
+
+- **Validation can cost more than the rules.** In the advanced scenario, checking the 5,000 records with `parseFacts` alone took about 1.9 ms, and evaluating them without it about 0.8 ms. Validate data that comes from outside, and do not validate the same record twice.
+- **A rule cannot loop over a list.** An offer per product, such as three for two, needs its own engine that evaluates each line. `contains` only finds an item that is equal as a whole.
+- **A rule compares one fact with a fixed value.** To compare two facts, such as the days that stock lasts against the days before it expires, put both in one object and write a custom operator.
+- **Rules do not calculate.** The application computes totals, days to expiry and the final price. A rule decides which offer applies.
+- **Write money in cents.** Whole numbers avoid the rounding errors of decimals.
+- **`requireActions` fits decisions that must be carried out.** A rule whose outcome type has no action then fails when the engine is created, not on the shop floor.
+
 ## Contributing
 
 Read the [contributing guide](./CONTRIBUTING.md) to set up the project, and the [security policy](./SECURITY.md) to report a vulnerability.
