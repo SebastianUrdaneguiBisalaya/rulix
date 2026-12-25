@@ -9,6 +9,7 @@ Rulix is a project-agnostic rules engine SDK for TypeScript. Rules are plain JSO
 - `packages/validation`: Zod schemas for rules and data.
 - `packages/*/tests`: unit tests of each package.
 - `tests/`: integration tests and industry examples (basic, intermediate, advanced).
+- `benchmarks/`: performance measurements. Explain their findings, and those of the industry tests, in `README.md`.
 
 ## Commands
 
@@ -18,6 +19,7 @@ Rulix is a project-agnostic rules engine SDK for TypeScript. Rules are plain JSO
 - `bun run typecheck`: check types with `tsc`.
 - `bun run build`: build ESM, CommonJS and type declarations into `dist`.
 - `bun run test`: run all tests. Build first; the integration tests load `dist`.
+- `bun run bench`: measure engine creation and evaluation. It is not part of `check`.
 - `bun run check`: run everything above. It must pass before every commit.
 - `bun run changeset`: describe a user-facing change for the changelog.
 
