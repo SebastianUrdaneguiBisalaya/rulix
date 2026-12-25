@@ -25,6 +25,7 @@ Bun runs these tools but has no linter, formatter or type checker of its own.
 
 ## Design rules
 
+- Keep it robust but simple: a small public API, defined failure cases and no options nobody asked for.
 - Stay agnostic: no database, network, file system, framework or runtime-specific APIs in `packages/*/src`. Callers load rules and data and pass them in.
 - Keep evaluation deterministic. Never mutate the caller's input.
 - Never use `eval`, `new Function` or any other way to run code from rule data.
@@ -49,6 +50,7 @@ Bun runs these tools but has no linter, formatter or type checker of its own.
 - Write code, comments, documentation, issues and pull requests in English.
 - Give every public export a JSDoc comment, with an `@example` when usage is not obvious.
 - Cover each behavior change with tests, including its failure cases.
+- Start every industry test in `tests/industries` with a comment that explains the real-world problem, the rules that apply and the result it expects.
 - Follow semantic versioning and add a changeset for each user-facing change. Do not edit `CHANGELOG.md` by hand.
 
 ## GitHub

@@ -36,7 +36,8 @@
     "typescript/no-unsafe-assignment": "error",
     "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-member-access": "error",
-    "typescript/no-unsafe-return": "error"
+    "typescript/no-unsafe-return": "error",
+    "unicorn/no-thenable": "off"
   },
   "ignorePatterns": ["**/dist/**", "coverage/**", ".agents/**", ".claude/**"],
   "overrides": [
