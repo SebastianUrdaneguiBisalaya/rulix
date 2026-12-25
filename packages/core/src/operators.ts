@@ -1,4 +1,4 @@
-import { UnknownOperatorError } from "@rulix/errors";
+import { OperatorConflictError, UnknownOperatorError } from "@rulix/errors";
 
 import { isEqual } from "./equality";
 import { isList } from "./is-list";
@@ -19,7 +19,7 @@ import type { FactValue, JsonValue } from "./types";
 export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
 
 /**
- * Name of an operator that rules can use without registering it.
+ * Name of an operator that rules can use without registering it. Custom operators cannot reuse it.
  *
  * A missing fact value never matches, not even with the negated operators `notEqual`, `notIn` and
  * `notContains`. Values of a type that an operator does not support do not match either. Nothing is
@@ -93,20 +93,37 @@ const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
   endsWith: text((actual, expected) => actual.endsWith(expected)),
 };
 
-// A map, so that names such as `toString` are not found on a prototype.
-const operatorsByName: ReadonlyMap<string, Operator> = new Map(Object.entries(builtInOperators));
+/** Finds an operator by the name used in a rule. */
+export type OperatorLookup = (name: string) => Operator;
 
 /**
- * Finds a built-in operator by the name used in a rule.
+ * Joins the built-in operators with the custom ones. The custom operators are copied, so later
+ * changes to the object do not affect the lookup.
  *
- * @throws {UnknownOperatorError} When no operator has that name.
+ * The lookup throws `UnknownOperatorError` when no operator has the name.
+ *
+ * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
  */
-export const getOperator = (name: string): Operator => {
-  const operator = operatorsByName.get(name);
+export const createOperatorLookup = (
+  custom: Readonly<Record<string, Operator>> = {},
+): OperatorLookup => {
+  // A map, so that names such as `toString` are not found on a prototype.
+  const operators = new Map<string, Operator>(Object.entries(builtInOperators));
 
-  if (operator === undefined) {
-    throw new UnknownOperatorError(name);
+  for (const [name, operator] of Object.entries(custom)) {
+    if (operators.has(name)) {
+      throw new OperatorConflictError(name);
+    }
+    operators.set(name, operator);
   }
 
-  return operator;
+  return (name) => {
+    const operator = operators.get(name);
+
+    if (operator === undefined) {
+      throw new UnknownOperatorError(name);
+    }
+
+    return operator;
+  };
 };

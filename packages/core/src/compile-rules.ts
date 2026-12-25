@@ -1,7 +1,7 @@
 import { InvalidRuleError, RulixError } from "@rulix/errors";
 
 import { parseFactPath, resolveFactPath } from "./fact-path";
-import { getOperator } from "./operators";
+import type { OperatorLookup } from "./operators";
 import type { ComparisonCondition, Condition, Facts, Rule, RuleOutcome } from "./types";
 
 /** Decides whether the facts meet a compiled condition. */
@@ -16,13 +16,22 @@ export interface CompiledRule {
 
 type Fail = (reason: string) => InvalidRuleError;
 
+/** What is needed to compile the conditions of one rule. */
+interface Context {
+  readonly fail: Fail;
+  readonly getOperator: OperatorLookup;
+}
+
 // Rules usually come from JSON, so their shape is checked even though the types already describe it.
 const isObject = (value: object): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isName = (value: string): boolean => typeof value === "string" && value !== "";
 
-const compileComparison = (condition: ComparisonCondition, fail: Fail): Predicate => {
+const compileComparison = (
+  condition: ComparisonCondition,
+  { fail, getOperator }: Context,
+): Predicate => {
   const { fact, operator, value } = condition;
 
   if (!isName(fact)) {
@@ -41,17 +50,19 @@ const compileComparison = (condition: ComparisonCondition, fail: Fail): Predicat
   return (facts) => compare(resolveFactPath(facts, segments), value);
 };
 
-const compileGroup = (conditions: readonly Condition[], fail: Fail): readonly Predicate[] => {
+const compileGroup = (conditions: readonly Condition[], context: Context): readonly Predicate[] => {
   const list: object = conditions;
 
   if (!Array.isArray(list)) {
-    throw fail("`all` and `any` must be arrays");
+    throw context.fail("`all` and `any` must be arrays");
   }
 
-  return conditions.map((condition) => compileCondition(condition, fail));
+  return conditions.map((condition) => compileCondition(condition, context));
 };
 
-const compileCondition = (condition: Condition, fail: Fail): Predicate => {
+const compileCondition = (condition: Condition, context: Context): Predicate => {
+  const { fail } = context;
+
   if (!isObject(condition)) {
     throw fail("a condition must be an object");
   }
@@ -62,21 +73,22 @@ const compileCondition = (condition: Condition, fail: Fail): Predicate => {
     throw fail("a condition needs exactly one of `all`, `any`, `not` or `fact`");
   }
   if ("all" in condition) {
-    const predicates = compileGroup(condition.all, fail);
+    const predicates = compileGroup(condition.all, context);
     return (facts) => predicates.every((matches) => matches(facts));
   }
   if ("any" in condition) {
-    const predicates = compileGroup(condition.any, fail);
+    const predicates = compileGroup(condition.any, context);
     return (facts) => predicates.some((matches) => matches(facts));
   }
   if ("not" in condition) {
-    const matches = compileCondition(condition.not, fail);
+    const matches = compileCondition(condition.not, context);
     return (facts) => !matches(facts);
   }
-  return compileComparison(condition, fail);
+  return compileComparison(condition, context);
 };
 
-const compileRule = (rule: Rule, fail: Fail): CompiledRule => {
+const compileRule = (rule: Rule, context: Context): CompiledRule => {
+  const { fail } = context;
   const { id, priority = 0, when, then } = rule;
 
   if (!isName(id)) {
@@ -92,7 +104,7 @@ const compileRule = (rule: Rule, fail: Fail): CompiledRule => {
   try {
     return {
       priority,
-      matches: compileCondition(when, fail),
+      matches: compileCondition(when, context),
       outcome: { ...then, ruleId: id },
     };
   } catch (error) {
@@ -111,7 +123,10 @@ const compileRule = (rule: Rule, fail: Fail): CompiledRule => {
  * @throws {InvalidRuleError} When a rule is malformed, repeats an identifier, or uses a path or an
  * operator that is not valid. A rule without a usable identifier is identified by its position.
  */
-export const compileRules = (rules: readonly Rule[]): readonly CompiledRule[] => {
+export const compileRules = (
+  rules: readonly Rule[],
+  getOperator: OperatorLookup,
+): readonly CompiledRule[] => {
   const ids = new Set<string>();
 
   return rules.map((rule, index) => {
@@ -126,6 +141,6 @@ export const compileRules = (rules: readonly Rule[]): readonly CompiledRule[] =>
     }
     ids.add(rule.id);
 
-    return compileRule(rule, fail);
+    return compileRule(rule, { fail, getOperator });
   });
 };

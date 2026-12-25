@@ -1,4 +1,6 @@
 import { compileRules } from "./compile-rules";
+import { createOperatorLookup } from "./operators";
+import type { Operator } from "./operators";
 import type { EvaluationResult, Facts, Rule, RuleOutcome } from "./types";
 
 /**
@@ -15,6 +17,11 @@ export interface EngineOptions {
   readonly rules: readonly Rule[];
   /** Defaults to `all`. */
   readonly strategy?: Strategy;
+  /**
+   * Custom operators that rules can use by name, next to the built-in ones. A name cannot be one of
+   * the names in `BuiltInOperator`. An error thrown by an operator reaches the caller of `evaluate` as is.
+   */
+  readonly operators?: Readonly<Record<string, Operator>>;
 }
 
 /** A set of rules ready to be evaluated. */
@@ -37,6 +44,7 @@ const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
  * to a rule's condition paths and operators do not affect the engine.
  *
  * @throws {InvalidRuleError} When a rule cannot be used.
+ * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
  *
  * @example
  * ```ts
@@ -54,8 +62,8 @@ const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
  * // [{ ruleId: "ten-percent-off", type: "discount", params: { percent: 10 } }]
  * ```
  */
-export const createEngine = ({ rules, strategy = "all" }: EngineOptions): Engine => {
-  const compiled = [...compileRules(rules)];
+export const createEngine = ({ rules, strategy = "all", operators }: EngineOptions): Engine => {
+  const compiled = [...compileRules(rules, createOperatorLookup(operators))];
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
 

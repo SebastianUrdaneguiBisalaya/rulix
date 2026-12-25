@@ -1,6 +1,7 @@
 export {
   InvalidFactPathError,
   InvalidRuleError,
+  OperatorConflictError,
   RulixError,
   UnknownOperatorError,
 } from "@rulix/errors";

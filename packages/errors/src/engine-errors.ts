@@ -57,6 +57,21 @@ export class UnknownOperatorError extends RulixError {
   }
 }
 
+/** Raised when a custom operator has the name of a built-in one. */
+export class OperatorConflictError extends RulixError {
+  override readonly name: string = "OperatorConflictError";
+
+  /** The name that is already taken. */
+  readonly operator: string;
+
+  constructor(operator: string) {
+    super(`Operator "${operator}" is built in and cannot be replaced`, {
+      code: "OPERATOR_CONFLICT",
+    });
+    this.operator = operator;
+  }
+}
+
 /** Details of an {@link ActionFailedError}. */
 export interface ActionFailedDetails {
   /** Identifier of the rule that ran the action. */

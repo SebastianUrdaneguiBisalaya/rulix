@@ -5,6 +5,7 @@ import {
   FactsValidationError,
   InvalidFactPathError,
   InvalidRuleError,
+  OperatorConflictError,
   RulesValidationError,
   RulixError,
   UnknownOperatorError,
@@ -95,4 +96,13 @@ describe("specific errors", () => {
   test("has no cause when none is given", () => {
     expect("cause" in new InvalidRuleError({ ruleId: "vip", reason: "x" })).toBe(false);
   });
+});
+
+test("OperatorConflictError names the taken operator", () => {
+  const error = new OperatorConflictError("equal");
+
+  expect(error).toBeInstanceOf(RulixError);
+  expect(error.code).toBe("OPERATOR_CONFLICT");
+  expect(error.operator).toBe("equal");
+  expect(error.message).toContain("equal");
 });

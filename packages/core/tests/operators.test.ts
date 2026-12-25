@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { RulixError, UnknownOperatorError } from "@rulix/core";
 import type { BuiltInOperator, FactValue, JsonValue } from "@rulix/core";
 
-import { getOperator } from "../src/operators";
+import { createOperatorLookup } from "../src/operators";
+
+const getOperator = createOperatorLookup();
 
 type Case = [BuiltInOperator, FactValue, JsonValue];
 
