@@ -36,9 +36,20 @@ export interface EngineOptions {
   readonly operators?: Readonly<Record<string, Operator>>;
   /**
    * Actions that {@link Engine.run} runs. An outcome runs the action named as its `type`; an outcome
-   * without one is only returned. Every action must be named after the outcome type of some rule.
+   * without one is only returned. Unless the options below say otherwise, every action must be named
+   * after the outcome type of some rule, and a rule may have a type without an action.
    */
   readonly actions?: Readonly<Record<string, Action>>;
+  /**
+   * Accept actions that no rule uses, for example when several engines share the same actions or the
+   * rules come from storage. Defaults to `false`, which catches a misspelled action name.
+   */
+  readonly allowUnusedActions?: boolean;
+  /**
+   * Reject a rule whose outcome type has no action, which catches a misspelled type. Set it when
+   * every outcome is meant to run an action. Defaults to `false`.
+   */
+  readonly requireActions?: boolean;
 }
 
 /** A set of rules ready to be evaluated. */
@@ -105,9 +116,10 @@ const explainRules = (
  * to a rule's condition paths and operators do not affect the engine.
  *
  * @throws {InvalidStrategyError} When the strategy is neither `all` nor `first`.
- * @throws {InvalidRuleError} When a rule cannot be used.
+ * @throws {InvalidRuleError} When a rule cannot be used, or has no action and `requireActions` is set.
  * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
- * @throws {UnusedActionError} When no rule has an outcome with the name of an action.
+ * @throws {UnusedActionError} When no rule has an outcome with the name of an action, unless
+ * `allowUnusedActions` is set.
  *
  * @example
  * ```ts
@@ -130,6 +142,8 @@ export const createEngine = ({
   strategy = "all",
   operators,
   actions,
+  allowUnusedActions = false,
+  requireActions = false,
 }: EngineOptions): Engine => {
   if (!STRATEGIES.has(strategy)) {
     throw new InvalidStrategyError(strategy);
@@ -139,8 +153,11 @@ export const createEngine = ({
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
 
-  const outcomeTypes = new Set(compiled.map(({ outcome }) => outcome.type));
-  const runActions = createActionRunner(outcomeTypes, actions);
+  const runActions = createActionRunner(
+    compiled.map(({ outcome }) => outcome),
+    { allowUnusedActions, requireActions },
+    actions,
+  );
 
   const evaluate = (facts: Facts): EvaluationResult => {
     if (strategy === "first") {
