@@ -5,7 +5,7 @@
 A project-agnostic rules engine for TypeScript. Keep business decisions as data, and evaluate them anywhere JavaScript runs.
 
 > [!IMPORTANT]
-> Rulix is in early development. The packages are not on npm yet, and the API may change.
+> The packages are not on npm yet.
 
 ## Why Rulix
 
@@ -24,6 +24,8 @@ A project-agnostic rules engine for TypeScript. Keep business decisions as data,
 | `@rulix/errors`     | Typed errors shared by every package |
 
 ## Installation
+
+Rulix needs Node.js 20 or later, or another runtime with ES2022.
 
 ```bash
 npm install @rulix/core
@@ -65,6 +67,8 @@ A condition compares a fact with a `value`, and conditions nest in `all`, `any` 
 
 ## Examples
 
+Each example is complete: copy it into a file and run it.
+
 ### Basic: a supermarket discount
 
 Give 10% off purchases of 100 or more.
@@ -73,7 +77,6 @@ Give 10% off purchases of 100 or more.
 import { createEngine } from "@rulix/core";
 
 const engine = createEngine({
-  strategy: "all",
   rules: [
     {
       id: "ten-percent-off",
@@ -83,15 +86,18 @@ const engine = createEngine({
   ],
 });
 
-const result = engine.evaluate({ cart: { total: 120 } });
-// result.outcomes: [{ ruleId: "ten-percent-off", type: "discount", params: { percent: 10 } }]
+const { outcomes } = engine.evaluate({ cart: { total: 120 } });
+console.log(JSON.stringify(outcomes));
+// [{"type":"discount","params":{"percent":10},"ruleId":"ten-percent-off"}]
 ```
 
 ### Intermediate: support ticket routing
 
-Combine conditions and use priorities. Only the first match applies.
+Combine conditions and use priorities. With the `first` strategy, only the first match applies.
 
 ```ts
+import { createEngine } from "@rulix/core";
+
 const engine = createEngine({
   strategy: "first",
   rules: [
@@ -108,49 +114,129 @@ const engine = createEngine({
     },
     {
       id: "default-queue",
-      priority: 0,
       when: { fact: "ticket.status", operator: "equal", value: "open" },
       then: { type: "assign", params: { team: "support", responseMinutes: 480 } },
     },
   ],
 });
+
+const { outcomes } = engine.evaluate({
+  customer: { plan: "enterprise" },
+  ticket: { severity: "high", status: "open" },
+});
+console.log(outcomes[0]?.ruleId); // enterprise-outage
 ```
 
 ### Advanced: public benefit eligibility
 
-Load rules from your own storage, validate them, nest conditions and add a custom operator.
+Load rules from your own storage, validate them, nest conditions, add a custom operator, run an action and ask why a rule matched.
 
 ```ts
 import { createEngine } from "@rulix/core";
 import { parseRules } from "@rulix/validation";
 
-// loadRules is your code: a database query, a file, an API call.
-const rules = parseRules(await loadRules("housing-benefit"));
-/*
-  [{
-    "id": "eligible-household",
-    "when": {
-      "all": [
-        { "fact": "applicant.region", "operator": "sameRegion", "value": "PE-LIM" },
-        { "any": [
-          { "fact": "household.income", "operator": "lessThan", "value": 1500 },
-          { "fact": "household.dependents", "operator": "greaterThanOrEqual", "value": 3 }
-        ] },
-        { "not": { "fact": "applicant.hasActiveBenefit", "operator": "equal", "value": true } }
-      ]
+// Stands for your own code: a database query, a file, an API call.
+const loadRules = async (): Promise<string> =>
+  JSON.stringify([
+    {
+      id: "eligible-household",
+      when: {
+        all: [
+          { fact: "applicant.region", operator: "inRegion", value: "PE" },
+          {
+            any: [
+              { fact: "household.income", operator: "lessThan", value: 1500 },
+              { fact: "household.dependents", operator: "greaterThanOrEqual", value: 3 },
+            ],
+          },
+          { not: { fact: "applicant.hasActiveBenefit", operator: "equal", value: true } },
+        ],
+      },
+      then: { type: "approve", params: { program: "housing" } },
     },
-    "then": { "type": "approve", "params": { "program": "housing" } }
-  }]
-*/
+  ]);
 
 const engine = createEngine({
-  strategy: "all",
-  rules,
+  rules: parseRules(JSON.parse(await loadRules())),
   operators: {
-    sameRegion: (actual, expected) => actual === expected,
+    inRegion: (actual, expected) =>
+      typeof actual === "string" &&
+      typeof expected === "string" &&
+      actual.startsWith(`${expected}-`),
+  },
+  actions: {
+    approve: ({ ruleId }) => {
+      console.log(`approved by ${ruleId}`);
+    },
   },
 });
+
+const facts = {
+  applicant: { region: "PE-LIM", hasActiveBenefit: false },
+  household: { income: 1200, dependents: 1 },
+};
+
+await engine.run(facts); // approved by eligible-household
+
+const { explanation } = engine.explain(facts, { omitFactValues: true });
+console.log(explanation[0]?.matched); // true
 ```
+
+## API
+
+`createEngine` comes from `@rulix/core`. It checks the rules once and takes:
+
+| Option               | Purpose                                                             |
+| -------------------- | ------------------------------------------------------------------- |
+| `rules`              | The rules. Required.                                                |
+| `strategy`           | `all` (default) or `first`.                                         |
+| `operators`          | Your own operators, by name. They cannot reuse a built-in name.     |
+| `actions`            | Functions that `run` calls, named after the `type` of an outcome.   |
+| `allowUnusedActions` | Accept actions that no rule uses. By default they are rejected.     |
+| `requireActions`     | Reject a rule whose outcome type has no action. `false` by default. |
+
+| Engine method              | Result                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| `evaluate(facts)`          | `{ outcomes }`, by priority. No action runs.                                                 |
+| `run(facts, options?)`     | A promise of the same result, after running the actions one at a time. Takes `skipRuleIds`.  |
+| `explain(facts, options?)` | `{ outcomes, explanation }`: why each evaluated rule matched or not. Takes `omitFactValues`. |
+
+A rule has an `id`, a `when` condition, a `then` outcome with a `type` and optional `params`, and optionally a `priority` (higher first, `0` by default) and a `group`. A fact path is a list of keys separated by dots, such as `cart.lines.0.sku`; `readFact` reads one in your own code.
+
+### Built-in operators
+
+| Operators                                                          | Compare                                     |
+| ------------------------------------------------------------------ | ------------------------------------------- |
+| `equal`, `notEqual`                                                | Any JSON value, by content.                 |
+| `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual` | Two numbers or two texts.                   |
+| `before`, `atOrBefore`, `after`, `atOrAfter`                       | Two dates, times, or dates with times.      |
+| `in`, `notIn`                                                      | A fact with the items of a list.            |
+| `contains`, `notContains`                                          | A list with an item, or a text with a part. |
+| `containsWord`, `startsWith`, `endsWith`                           | A text.                                     |
+| `exists`                                                           | Whether a fact is present.                  |
+
+A missing fact does not match, except with `notEqual`, `notIn` and `notContains`. Nothing is converted: `1` and `"1"` are different.
+
+### Validation
+
+`@rulix/validation` adds `parseRules`, which checks rules that come from outside, and `parseFacts(schema, input)`, which checks facts with your own Zod schema.
+
+### Errors
+
+Every failure extends `RulixError` and has a stable `code`.
+
+| Error                   | Raised when                                                   |
+| ----------------------- | ------------------------------------------------------------- |
+| `InvalidRuleError`      | A rule cannot be used.                                        |
+| `InvalidStrategyError`  | The strategy does not exist.                                  |
+| `OperatorConflictError` | A custom operator has a built-in name.                        |
+| `UnusedActionError`     | No rule uses the name of an action.                           |
+| `InvalidDateTimeError`  | A fact cannot be compared as a date or time.                  |
+| `ActionFailedError`     | An action fails. `completedRuleIds` lists the finished rules. |
+| `RulesValidationError`  | `parseRules` rejects the rules. See `issues`.                 |
+| `FactsValidationError`  | `parseFacts` rejects the facts. See `issues`.                 |
+
+An unknown operator or a bad fact path is reported when the engine is created, as an `InvalidRuleError` with the original error in `cause`.
 
 ## Performance
 
