@@ -17,18 +17,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { createEngine } from "@rulix/core";
-import type { Condition, Facts, Operator, Rule } from "@rulix/core";
+import type { Condition, Facts, Rule } from "@rulix/core";
 
 import { reportDuration } from "../duration";
-
-/** Whether a text has a whole word, in upper or lower case. */
-const hasWord: Operator = (actual, expected) =>
-  typeof actual === "string" &&
-  typeof expected === "string" &&
-  actual
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .includes(expected.toLowerCase());
 
 const rulesWith = (saysDown: Condition): readonly Rule[] => [
   {
@@ -80,8 +71,12 @@ const rulesWith = (saysDown: Condition): readonly Rule[] => [
 ];
 
 const triage = createEngine({
-  rules: rulesWith({ fact: "ticket.text", operator: "hasWord", value: "down" }),
-  operators: { hasWord },
+  rules: rulesWith({
+    fact: "ticket.text",
+    operator: "containsWord",
+    value: "down",
+    ignoreCase: true,
+  }),
 });
 
 const factsOf = (text: string, plan = "team", customer: Facts = {}): Facts => ({
