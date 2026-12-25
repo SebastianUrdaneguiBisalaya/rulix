@@ -1,4 +1,5 @@
 export {
+  ActionFailedError,
   InvalidFactPathError,
   InvalidRuleError,
   OperatorConflictError,
@@ -6,6 +7,7 @@ export {
   UnknownOperatorError,
 } from "@rulix/errors";
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
+export type { Action } from "./actions";
 export { createEngine } from "./create-engine";
 export type { Engine, EngineOptions, Strategy } from "./create-engine";
 export { readFact } from "./fact-path";
