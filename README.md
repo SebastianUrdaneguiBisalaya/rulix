@@ -170,7 +170,7 @@ Each rule has up to five comparisons in nested `all`, `any` and `not` groups. Tw
 - **Creation costs six to eleven evaluations.** Creating a new engine for every request adds that cost to each one.
 - **Order your conditions.** A group stops as soon as its result is known. Put the condition that most often settles it first.
 - **The `first` strategy can do less work**, because it stops at the first match. These figures use `all`, the default.
-- **`explain` is separate.** It records every condition it evaluates, so it does more work than `evaluate`. It was not measured; `evaluate` does none of that work.
+- **`explain` costs more.** It records every condition it evaluates. In the government scenario it took about four and a half times as long as `evaluate`, which does none of that work.
 
 ### What was optimized
 
@@ -243,6 +243,25 @@ Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions o
 - **The engine remembers nothing.** A job that reviews the same ticket twice sends the same alert twice. Record what was done in the facts, such as `escalatedAt`, and check it with `exists`.
 - **Use one engine per customer.** Each company has its own rules and shares the actions, with `allowUnusedActions`. `parseRules` sets aside a company whose rules have a mistake, says where it is, and the others keep working.
 - **`some` checks one item at a time.** Its conditions must hold in the same message: a security label of an agent and another message of the customer do not add up.
+
+### Government
+
+| Scenario                                                           | What it does                                                     |   Median time |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------: |
+| [Basic](./tests/industries/government/basic.test.ts)               | Exemption from a procedure fee, with the `first` strategy.       | 0.3 to 0.7 µs |
+| [Intermediate](./tests/industries/government/intermediate.test.ts) | A traffic fine under the law in force on the day of the offence. |        1.0 µs |
+| [Advanced](./tests/industries/government/advanced.test.ts)         | Evaluates 1,000 applications for a housing subsidy.              |       0.16 ms |
+| Advanced, explained                                                | The same applications with `explain`.                            |        0.7 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The advanced times do not include validation.
+
+#### What these scenarios show
+
+- **Put the dates of a law in its rules.** A rule that compares the date of the offence applies the law that was in force then, and the same record always gets the same decision.
+- **Dates are compared as text.** `15/08/2026` is not rejected: it is read as earlier than `2026-07-01`. Validate dates with `z.iso.date()` before the rules read them.
+- **"Every item" is written as "no item fails".** `not` around `some` also holds for a list that is empty or missing, so add a rule that requires the list. Otherwise a household without documents would pass.
+- **Explanations contain personal data.** They have the values that the rules read. `z.object` keeps undeclared fields, such as names, out of them, but protect what you store.
+- **Explain only what you must keep.** For 1,000 applications, `explain` took about 0.7 ms and `evaluate` about 0.16 ms.
 
 ## Contributing
 
