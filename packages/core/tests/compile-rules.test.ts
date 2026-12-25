@@ -8,7 +8,10 @@ import {
 } from "@rulix/core";
 import type { Condition, Facts, Rule } from "@rulix/core";
 
-import { compileRules } from "../src/compile-rules";
+import { compileRules as compile } from "../src/compile-rules";
+import { createOperatorLookup } from "../src/operators";
+
+const compileRules = (rules: readonly Rule[]) => compile(rules, createOperatorLookup());
 
 const facts: Facts = { cart: { total: 120, coupon: "SAVE10" }, customer: { vip: false } };
 

@@ -2,6 +2,7 @@ export {
   ActionFailedError,
   InvalidFactPathError,
   InvalidRuleError,
+  OperatorConflictError,
   UnknownOperatorError,
 } from "./engine-errors";
 export type {
