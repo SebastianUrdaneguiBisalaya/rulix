@@ -1,2 +1,18 @@
 export { RulixError } from "@rulix/errors";
 export type { RulixErrorOptions } from "@rulix/errors";
+export type {
+  AllCondition,
+  AnyCondition,
+  ComparisonCondition,
+  Condition,
+  EvaluationResult,
+  Facts,
+  FactValue,
+  JsonObject,
+  JsonPrimitive,
+  JsonValue,
+  NotCondition,
+  Outcome,
+  Rule,
+  RuleOutcome,
+} from "./types";
