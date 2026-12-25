@@ -1,5 +1,6 @@
-export { RulixError } from "@rulix/errors";
+export { InvalidFactPathError, RulixError } from "@rulix/errors";
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
+export { readFact } from "./fact-path";
 export type {
   AllCondition,
   AnyCondition,
