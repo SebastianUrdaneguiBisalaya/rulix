@@ -61,6 +61,16 @@ export interface RunOptions {
   readonly skipRuleIds?: readonly string[];
 }
 
+/** Options of {@link Engine.explain}. */
+export interface ExplainOptions {
+  /**
+   * Leave out the values read from the facts, `actual` and `expected`, for example to store an
+   * explanation without personal data. The `value` written in each rule is kept. Defaults to
+   * `false`.
+   */
+  readonly omitFactValues?: boolean;
+}
+
 /** A set of rules ready to be evaluated. */
 export interface Engine {
   /**
@@ -99,8 +109,10 @@ export interface Engine {
    * Evaluates like `evaluate` and also says why each rule matched or not. Only what was evaluated is
    * explained: a group stops as soon as its result is known, and the `first` strategy stops at the
    * first match. The result survives `JSON.stringify` and `JSON.parse`. No action is run.
+   *
+   * The explanation has the values read from the facts unless `omitFactValues` is set.
    */
-  readonly explain: (facts: Facts) => ExplainedResult;
+  readonly explain: (facts: Facts, options?: ExplainOptions) => ExplainedResult;
 }
 
 // Configuration can come from untyped code, where any text could arrive as the strategy.
@@ -113,6 +125,7 @@ const explainRules = (
   rules: readonly CompiledRule[],
   strategy: Strategy,
   facts: Facts,
+  withValues: boolean,
 ): ExplainedResult => {
   const outcomes: RuleOutcome[] = [];
   const explanation: RuleExplanation[] = [];
@@ -123,7 +136,7 @@ const explainRules = (
       continue;
     }
 
-    const condition = explain(facts);
+    const condition = explain(facts, withValues);
     explanation.push({ ruleId: outcome.ruleId, matched: condition.result, condition });
 
     if (condition.result) {
@@ -216,7 +229,8 @@ export const createEngine = ({
 
   return {
     evaluate,
-    explain: (facts) => explainRules(compiled, strategy, facts),
+    explain: (facts, { omitFactValues = false } = {}) =>
+      explainRules(compiled, strategy, facts, !omitFactValues),
     run: async (facts, { skipRuleIds = [] } = {}) => {
       const result = evaluate(facts);
       await runActions(result.outcomes, facts, skipRuleIds);

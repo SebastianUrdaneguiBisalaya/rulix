@@ -102,6 +102,26 @@ export interface SomeCondition {
   readonly where: Condition;
 }
 
+/**
+ * Holds when a list has items and all of them meet a condition. Unlike `all` with no conditions, it
+ * does not hold for an empty or missing list, so that missing data never passes. An item that is not
+ * an object does not meet it.
+ *
+ * @example
+ * ```ts
+ * const allVerified: Condition = {
+ *   every: "members",
+ *   where: { fact: "verified", operator: "equal", value: true },
+ * };
+ * ```
+ */
+export interface EveryCondition {
+  /** Path of the list, for example `members`. */
+  readonly every: string;
+  /** Condition for each item. Its paths start at the item and cannot reach the other facts. */
+  readonly where: Condition;
+}
+
 /** A comparison, or a group of conditions nested to any depth. */
 export type Condition =
   | ComparisonCondition
@@ -109,7 +129,8 @@ export type Condition =
   | AllCondition
   | AnyCondition
   | NotCondition
-  | SomeCondition;
+  | SomeCondition
+  | EveryCondition;
 
 /** What a rule produces when its condition holds. */
 export interface Outcome {
@@ -213,6 +234,14 @@ export interface SomeExplanation {
   readonly items: readonly ItemExplanation[];
 }
 
+/** The result of an `every` condition. */
+export interface EveryExplanation {
+  readonly result: boolean;
+  readonly every: string;
+  /** The items that were evaluated, up to the first one that does not meet the condition. */
+  readonly items: readonly ItemExplanation[];
+}
+
 /** A condition that was evaluated, with its result. It has the shape of the condition. */
 export type ConditionExplanation =
   | ComparisonExplanation
@@ -220,7 +249,8 @@ export type ConditionExplanation =
   | AllExplanation
   | AnyExplanation
   | NotExplanation
-  | SomeExplanation;
+  | SomeExplanation
+  | EveryExplanation;
 
 /** Why a rule matched or not. */
 export interface RuleExplanation {

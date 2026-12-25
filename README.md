@@ -55,6 +55,8 @@ A condition compares a fact with a `value`, and conditions nest in `all`, `any` 
 | To express                             | Write                                                                   |
 | -------------------------------------- | ----------------------------------------------------------------------- |
 | An item of a list meets a condition    | `{ "some": "cart.lines", "where": { ... } }`, with paths from each item |
+| Every item meets it, and there is one  | `{ "every": "members", "where": { ... } }`                              |
+| A date before or after another         | `{ "fact": "date", "operator": "dateBefore", "value": "2026-07-01" }`   |
 | One fact against another               | `{ "fact": "total", "operator": "greaterThan", "valueFrom": "budget" }` |
 | Text in upper or lower case            | `"ignoreCase": true` in the comparison                                  |
 | A text has a whole word, or a phrase   | `{ "fact": "text", "operator": "containsWord", "value": "down" }`       |
@@ -156,9 +158,9 @@ An engine does its expensive work once. `createEngine` checks every rule and tur
 
 | Rule set | Rules | `createEngine` | `evaluate` |
 | -------- | ----: | -------------: | ---------: |
-| Small    |    10 |         6.9 µs |    0.65 µs |
-| Medium   |   100 |          65 µs |     9.7 µs |
-| Large    | 1,000 |         684 µs |     116 µs |
+| Small    |    10 |         7.8 µs |    0.66 µs |
+| Medium   |   100 |          71 µs |      10 µs |
+| Large    | 1,000 |         750 µs |     123 µs |
 
 Measured with Bun 1.4.2 on an Apple M2 with macOS 27.0.1, from the TypeScript sources. Each figure is the median of seven runs of `bun run bench`. Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts.
 
@@ -167,14 +169,14 @@ Each rule has up to five comparisons in nested `all`, `any` and `not` groups. Tw
 ### What the measurements show
 
 - **Evaluation grows with the number of rules.** Every rule is evaluated, so the time grows roughly with the rules. In these sets, ten times as many rules took 12 to 15 times as long. One evaluation of 1,000 rules takes about 0.12 ms.
-- **Creation costs six to eleven evaluations.** Creating a new engine for every request adds that cost to each one.
+- **Creation costs six to twelve evaluations.** Creating a new engine for every request adds that cost to each one.
 - **Order your conditions.** A group stops as soon as its result is known. Put the condition that most often settles it first.
 - **The `first` strategy can do less work**, because it stops at the first match. These figures use `all`, the default.
-- **`explain` costs more.** It records every condition it evaluates. In the government scenario it took about four and a half times as long as `evaluate`, which does none of that work.
+- **`explain` costs more.** It records every condition it evaluates. On 1,000 rules it took about 205 µs, against 123 µs for `evaluate`, which does none of that work. Not copying objects made `explain` about a third faster than before.
 
 ### What was optimized
 
-Profiling showed that evaluation spent its time reading facts and calling groups, and that creation spent part of its time on temporary arrays. Replacing those callbacks and arrays with plain loops changed the medians as follows. Creation has since become about 11% slower, because it checks more kinds of conditions; evaluation has not:
+Profiling showed that evaluation spent its time reading facts and calling groups, and that creation spent part of its time on temporary arrays. Replacing those callbacks and arrays with plain loops changed the medians as follows. Creation has since become about 20% slower, because it checks more kinds of conditions and operators; evaluation is about the same:
 
 | Rule set | `createEngine` before |  after | `evaluate` before |   after |
 | -------- | --------------------: | -----: | ----------------: | ------: |
@@ -249,19 +251,19 @@ Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions o
 | Scenario                                                           | What it does                                                     |   Median time |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------: |
 | [Basic](./tests/industries/government/basic.test.ts)               | Exemption from a procedure fee, with the `first` strategy.       | 0.3 to 0.7 µs |
-| [Intermediate](./tests/industries/government/intermediate.test.ts) | A traffic fine under the law in force on the day of the offence. |        1.0 µs |
-| [Advanced](./tests/industries/government/advanced.test.ts)         | Evaluates 1,000 applications for a housing subsidy.              |       0.16 ms |
-| Advanced, explained                                                | The same applications with `explain`.                            |        0.7 ms |
+| [Intermediate](./tests/industries/government/intermediate.test.ts) | A traffic fine under the law in force on the day of the offence. |        1.3 µs |
+| [Advanced](./tests/industries/government/advanced.test.ts)         | Evaluates 1,000 applications for a housing subsidy.              |       0.14 ms |
+| Advanced, explained                                                | The same applications with `explain`.                            |       0.41 ms |
 
 Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The advanced times do not include validation.
 
 #### What these scenarios show
 
 - **Put the dates of a law in its rules.** A rule that compares the date of the offence applies the law that was in force then, and the same record always gets the same decision.
-- **Dates are compared as text.** `15/08/2026` is not rejected: it is read as earlier than `2026-07-01`. Validate dates with `z.iso.date()` before the rules read them.
-- **"Every item" is written as "no item fails".** `not` around `some` also holds for a list that is empty or missing, so add a rule that requires the list. Otherwise a household without documents would pass.
-- **Explanations contain personal data.** They have the values that the rules read. `z.object` keeps undeclared fields, such as names, out of them, but protect what you store.
-- **Explain only what you must keep.** For 1,000 applications, `explain` took about 0.7 ms and `evaluate` about 0.16 ms.
+- **Use the date operators for dates.** `lessThan` compares text, and reads `15/08/2026` as earlier than `2026-07-01`. `dateBefore` and its siblings raise `InvalidDateError` for a fact that is not written as `YYYY-MM-DD`. They compare calendar dates, without times. The check makes the fine take 1.3 µs instead of 1.0 µs.
+- **`every` does not let missing data pass.** `{ "all": [] }` holds, and so does `not` around `some` for a missing list. `every` needs a list with items, so one rule rejects a household with an unverified member or with no members at all.
+- **Store explanations without the facts.** `explain(facts, { omitFactValues: true })` leaves out every value read from the facts. It keeps the values written in the rules, the results and the position of each list item, which can still say something about a person.
+- **Explain only what you must keep.** For 1,000 applications, `explain` took about 0.41 ms and `evaluate` about 0.14 ms.
 
 ## Contributing
 

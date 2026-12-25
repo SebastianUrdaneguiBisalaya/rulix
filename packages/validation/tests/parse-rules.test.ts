@@ -90,6 +90,8 @@ describe("parseRules", () => {
     [{ ...rule, when: { some: "a" } }, "0.when.where"],
     [{ ...rule, when: { some: "a", where: { not: {} } } }, "0.when.where.not"],
     [{ ...rule, group: "" }, "0.group"],
+    [{ ...rule, when: { every: "a" } }, "0.when.where"],
+    [{ ...rule, when: { every: "", where: { all: [] } } }, "0.when.every"],
     [{ ...rule, when: { any: [comparison, { not: { fact: "a" } }] } }, "0.when.any.1.not.operator"],
   ])("rejects the rule %j at %s", (invalid, path) => {
     expect(pathsOf([invalid])).toContain(path);

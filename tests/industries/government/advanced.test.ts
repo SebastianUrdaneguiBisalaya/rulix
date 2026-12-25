@@ -10,10 +10,10 @@
  * - A member of the household owns a property.
  * - The household has no dependents: no member under 18 or with a disability.
  * - A member has not had their identity verified.
- * - The list of members is missing or empty.
+ * - There is no list of members to verify.
  *
  * Expected result: every rejection with all its grounds, an approval only for complete records, and
- * an explanation that can be stored without the names of the members.
+ * an explanation that can be stored without personal data.
  */
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
@@ -23,7 +23,7 @@ import { parseFacts, parseRules } from "@rulix/validation";
 
 import { reportDuration } from "../duration";
 
-// What the ministry publishes. "Every member is verified" is written as "no member is unverified".
+// What the ministry publishes.
 const publishedRules = JSON.stringify([
   {
     id: "income-above-limit",
@@ -52,12 +52,10 @@ const publishedRules = JSON.stringify([
   },
   {
     id: "unverified-member",
-    when: { some: "members", where: { fact: "verified", operator: "notEqual", value: true } },
-    then: { type: "reject" },
-  },
-  {
-    id: "no-members",
-    when: { not: { some: "members", where: { all: [] } } },
+    // `every` does not hold for an empty or missing list, so this also rejects those.
+    when: {
+      not: { every: "members", where: { fact: "verified", operator: "equal", value: true } },
+    },
     then: { type: "reject" },
   },
 ]);
@@ -68,7 +66,7 @@ const applicationSchema = z.object({
   id: z.string().min(1),
   income: z.number().nonnegative(),
   incomeLimit: z.number().positive(),
-  // `z.object` drops the names, so that they reach neither the rules nor the explanation.
+  // `z.object` drops the names, so that they do not reach the rules.
   members: z.array(
     z.object({
       age: z.number().int().nonnegative(),
@@ -101,18 +99,18 @@ describe("government, advanced", () => {
       { ...household, members: [adult, { age: 8, ownsProperty: false }] },
       ["unverified-member"],
     ],
-    ["an empty household", { ...household, members: [] }, ["no-dependents", "no-members"]],
+    ["an empty household", { ...household, members: [] }, ["no-dependents", "unverified-member"]],
   ])("resolves %s", (_, application, grounds) => {
     expect(groundsFor(application)).toEqual([...grounds]);
   });
 
-  test("explains a resolution without the names of the members", () => {
+  test("explains a resolution without personal data", () => {
     const facts = parseFacts(applicationSchema, household);
-    const stored = JSON.stringify(engine.explain(facts));
+    const stored = JSON.stringify(engine.explain(facts, { omitFactValues: true }));
 
     expect(stored).not.toContain("Quispe");
-    // The values that the rules read are in the explanation, and they are personal data too.
-    expect(stored).toContain('"actual":1200');
+    expect(stored).not.toContain('"actual"');
+    expect(stored).not.toContain("1200");
   });
 
   const applications = Array.from({ length: 1000 }, (_, index) =>

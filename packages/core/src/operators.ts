@@ -31,6 +31,10 @@ export type Operator = (actual: FactValue, expected: JsonValue) => boolean;
  * - `equal`, `notEqual`: compare by content, including arrays and objects.
  * - `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`: compare two numbers, or two
  *   strings by their UTF-16 code units, which orders ISO 8601 dates of the same format.
+ * - `dateBefore`, `dateOnOrBefore`, `dateAfter`, `dateOnOrAfter`: compare two calendar dates written
+ *   as `YYYY-MM-DD`. A rule with another `value` is rejected when the engine is created, and a fact
+ *   written in another way raises `InvalidDateError` when it is compared. A missing or `null` fact
+ *   does not match.
  * - `in`, `notIn`: whether the fact is one of the items of `value`, which must be an array.
  * - `contains`, `notContains`: whether an array fact has `value` as an item, or a text fact has the
  *   text `value` inside it.
@@ -47,6 +51,10 @@ export type BuiltInOperator =
   | "greaterThanOrEqual"
   | "lessThan"
   | "lessThanOrEqual"
+  | "dateBefore"
+  | "dateOnOrBefore"
+  | "dateAfter"
+  | "dateOnOrAfter"
   | "in"
   | "notIn"
   | "contains"
@@ -113,6 +121,10 @@ const builtInOperators: Readonly<Record<BuiltInOperator, Operator>> = {
   greaterThanOrEqual: ordering((actual, expected) => actual >= expected),
   lessThan: ordering((actual, expected) => actual < expected),
   lessThanOrEqual: ordering((actual, expected) => actual <= expected),
+  dateBefore: text((actual, expected) => actual < expected),
+  dateOnOrBefore: text((actual, expected) => actual <= expected),
+  dateAfter: text((actual, expected) => actual > expected),
+  dateOnOrAfter: text((actual, expected) => actual >= expected),
   in: (actual, expected) => isOneOf(actual, expected),
   notIn: (actual, expected) => !isOneOf(actual, expected),
   contains: (actual, expected) => includes(actual, expected),
@@ -127,6 +139,14 @@ export const NEGATED_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>([
   "notEqual",
   "notIn",
   "notContains",
+]);
+
+/** Operators that only compare dates written as `YYYY-MM-DD`. */
+export const DATE_OPERATORS: ReadonlySet<string> = new Set<BuiltInOperator>([
+  "dateBefore",
+  "dateOnOrBefore",
+  "dateAfter",
+  "dateOnOrAfter",
 ]);
 
 /** Operators whose expected value must be a list. */

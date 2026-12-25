@@ -1,15 +1,17 @@
-import { InvalidRuleError, RulixError } from "@rulix/errors";
+import { InvalidDateError, InvalidRuleError, RulixError } from "@rulix/errors";
 
 import { parseFactPath, resolveFactPath } from "./fact-path";
 import { foldCase } from "./fold-case";
 import { isList } from "./is-list";
-import { LIST_OPERATORS, NEGATED_OPERATORS } from "./operators";
+import { isIsoDate } from "./iso-date";
+import { DATE_OPERATORS, LIST_OPERATORS, NEGATED_OPERATORS } from "./operators";
 import type { OperatorLookup } from "./operators";
 import { toJson } from "./to-json";
 import type {
   ComparisonCondition,
   Condition,
   ConditionExplanation,
+  EveryCondition,
   FactComparisonCondition,
   Facts,
   FactValue,
@@ -22,8 +24,11 @@ import type {
 /** Decides whether the facts meet a compiled condition. */
 export type Predicate = (facts: Facts) => boolean;
 
-/** Does the same as a predicate and records every condition that it evaluates. */
-export type Explainer = (facts: Facts) => ConditionExplanation;
+/**
+ * Does the same as a predicate and records every condition that it evaluates, with the values read
+ * from the facts when `withValues` is set.
+ */
+export type Explainer = (facts: Facts, withValues: boolean) => ConditionExplanation;
 
 /**
  * A condition turned into functions. They are kept apart so that evaluating without an explanation
@@ -55,9 +60,30 @@ interface Context {
 const isObject = (value: object): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const CONDITION_KEYS = ["all", "any", "not", "some", "fact"] as const;
+const CONDITION_KEYS = ["all", "any", "not", "some", "every", "fact"] as const;
 
 const isName = (value: string): boolean => typeof value === "string" && value !== "";
+
+type Reader = (facts: Facts) => FactValue;
+
+// A date operator would compare any text, so what it reads is checked first.
+const createReader = (path: string, segments: readonly string[], isDate: boolean): Reader => {
+  const read: Reader = (facts) => resolveFactPath(facts, segments);
+
+  if (!isDate) {
+    return read;
+  }
+
+  return (facts) => {
+    const value = read(facts);
+
+    if (value !== undefined && value !== null && (typeof value !== "string" || !isIsoDate(value))) {
+      throw new InvalidDateError(path);
+    }
+
+    return value;
+  };
+};
 
 const compileComparison = (
   condition: ComparisonCondition | FactComparisonCondition,
@@ -80,8 +106,9 @@ const compileComparison = (
 
   const segments = parseFactPath(fact);
   const compare = getOperator(operator);
-  const prepare = (value: FactValue): FactValue => (ignoreCase ? foldCase(value) : value);
   const options = ignoreCase ? { ignoreCase } : {};
+  const isDate = DATE_OPERATORS.has(operator);
+  const readActual = createReader(fact, segments, isDate);
 
   if ("valueFrom" in condition) {
     const { valueFrom } = condition;
@@ -90,27 +117,37 @@ const compileComparison = (
       throw fail("`valueFrom` must be a non-empty string");
     }
 
-    const otherSegments = parseFactPath(valueFrom);
+    const readExpected = createReader(valueFrom, parseFactPath(valueFrom), isDate);
     const withoutOther = NEGATED_OPERATORS.has(operator);
-    const matches: Predicate = (facts) => {
-      const expected = toJson(prepare(resolveFactPath(facts, otherSegments)));
-      return expected === undefined
-        ? withoutOther
-        : compare(prepare(resolveFactPath(facts, segments)), expected);
+    const holds = (actual: FactValue, other: FactValue): boolean => {
+      const expected = toJson(ignoreCase ? foldCase(other) : other);
+
+      if (expected === undefined) {
+        return withoutOther;
+      }
+
+      return compare(ignoreCase ? foldCase(actual) : actual, expected);
     };
 
     return {
-      matches,
-      explain: (facts) => {
-        const actual = toJson(resolveFactPath(facts, segments));
-        const expected = toJson(resolveFactPath(facts, otherSegments));
+      matches: (facts) => {
+        const other = readExpected(facts);
+        return holds(readActual(facts), other);
+      },
+      explain: (facts, withValues) => {
+        const other = readExpected(facts);
+        const read = readActual(facts);
+        const explanation = { fact, operator, valueFrom, ...options, result: holds(read, other) };
+
+        if (!withValues) {
+          return explanation;
+        }
+
+        const actual = toJson(read);
+        const expected = toJson(other);
 
         return {
-          fact,
-          operator,
-          valueFrom,
-          ...options,
-          result: matches(facts),
+          ...explanation,
           ...(actual === undefined ? {} : { actual }),
           ...(expected === undefined ? {} : { expected }),
         };
@@ -126,26 +163,72 @@ const compileComparison = (
   if (LIST_OPERATORS.has(operator) && !isList(value)) {
     throw fail(`the operator "${operator}" needs a list as its \`value\``);
   }
+  if (isDate && (typeof value !== "string" || !isIsoDate(value))) {
+    throw fail(`the operator "${operator}" needs a date written as YYYY-MM-DD as its \`value\``);
+  }
 
   const expected = ignoreCase ? (toJson(foldCase(value)) ?? null) : value;
-  const matches: Predicate = ignoreCase
-    ? (facts) => compare(foldCase(resolveFactPath(facts, segments)), expected)
-    : (facts) => compare(resolveFactPath(facts, segments), expected);
+  let matches: Predicate = (facts) => compare(resolveFactPath(facts, segments), expected);
+
+  // Kept apart, so that the other comparisons, the most common ones, pay nothing for them.
+  if (isDate) {
+    matches = (facts) => compare(readActual(facts), expected);
+  }
+  if (ignoreCase) {
+    matches = (facts) => compare(foldCase(readActual(facts)), expected);
+  }
 
   return {
     matches,
-    explain: (facts) => {
-      const result = matches(facts);
-      const actual = toJson(resolveFactPath(facts, segments));
-      const comparison = { fact, operator, value: toJson(value) ?? null, ...options, result };
+    explain: (facts, withValues) => {
+      const read = readActual(facts);
+      // A copy, so that changing an explanation does not change the rule. Text and numbers need none.
+      const written = typeof value === "object" ? (toJson(value) ?? null) : value;
+      const result = compare(ignoreCase ? foldCase(read) : read, expected);
+      const actual = withValues ? toJson(read) : undefined;
 
-      return actual === undefined ? comparison : { ...comparison, actual };
+      // Each shape is written out, because spreading objects here was a large part of the cost.
+      if (actual === undefined) {
+        return ignoreCase
+          ? { fact, operator, value: written, ignoreCase, result }
+          : { fact, operator, value: written, result };
+      }
+
+      return ignoreCase
+        ? { fact, operator, value: written, ignoreCase, result, actual }
+        : { fact, operator, value: written, result, actual };
     },
   };
 };
 
 const isFacts = (value: FactValue): value is Facts =>
   typeof value === "object" && value !== null && !isList(value);
+
+// Explains items until one has the result that settles the list.
+const explainItems = (
+  list: readonly FactValue[],
+  nested: CompiledCondition,
+  settling: boolean,
+  withValues: boolean,
+): { readonly settled: boolean; readonly items: readonly ItemExplanation[] } => {
+  const items: ItemExplanation[] = [];
+
+  for (const [index, item] of list.entries()) {
+    if (isFacts(item)) {
+      const condition = nested.explain(item, withValues);
+      items.push({ index, condition });
+
+      if (condition.result === settling) {
+        return { settled: true, items };
+      }
+    } else if (!settling) {
+      // An item without fields cannot meet the condition of `every`.
+      return { settled: true, items };
+    }
+  }
+
+  return { settled: false, items };
+};
 
 const compileSome = ({ some, where }: SomeCondition, context: Context): CompiledCondition => {
   if (!isName(some)) {
@@ -169,24 +252,44 @@ const compileSome = ({ some, where }: SomeCondition, context: Context): Compiled
 
       return false;
     },
-    explain: (facts) => {
+    explain: (facts, withValues) => {
       const list = resolveFactPath(facts, segments);
-      const items: ItemExplanation[] = [];
+      const { settled, items } = explainItems(isList(list) ? list : [], nested, true, withValues);
 
-      if (isList(list)) {
-        for (const [index, item] of list.entries()) {
-          if (isFacts(item)) {
-            const condition = nested.explain(item);
-            items.push({ index, condition });
+      return { result: settled, some, items };
+    },
+  };
+};
 
-            if (condition.result) {
-              return { result: true, some, items };
-            }
-          }
+const compileEvery = ({ every, where }: EveryCondition, context: Context): CompiledCondition => {
+  if (!isName(every)) {
+    throw context.fail("`every` must be a non-empty string");
+  }
+
+  const segments = parseFactPath(every);
+  const nested = compileCondition(where, context);
+
+  return {
+    matches: (facts) => {
+      const list = resolveFactPath(facts, segments);
+
+      if (!isList(list) || list.length === 0) {
+        return false;
+      }
+      for (const item of list) {
+        if (!isFacts(item) || !nested.matches(item)) {
+          return false;
         }
       }
 
-      return { result: false, some, items };
+      return true;
+    },
+    explain: (facts, withValues) => {
+      const list = resolveFactPath(facts, segments);
+      const found = isList(list) ? list : [];
+      const { settled, items } = explainItems(found, nested, false, withValues);
+
+      return { result: found.length > 0 && !settled, every, items };
     },
   };
 };
@@ -220,11 +323,12 @@ const explainUntil = (
   conditions: readonly CompiledCondition[],
   facts: Facts,
   settling: boolean,
+  withValues: boolean,
 ): { readonly settled: boolean; readonly explanations: readonly ConditionExplanation[] } => {
   const explanations: ConditionExplanation[] = [];
 
   for (const { explain } of conditions) {
-    const explanation = explain(facts);
+    const explanation = explain(facts, withValues);
     explanations.push(explanation);
 
     if (explanation.result === settling) {
@@ -251,15 +355,15 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
   }
 
   if (kinds !== 1) {
-    throw fail("a condition needs exactly one of `all`, `any`, `not`, `some` or `fact`");
+    throw fail("a condition needs exactly one of `all`, `any`, `not`, `some`, `every` or `fact`");
   }
   if ("all" in condition) {
     const nested = compileGroup(condition.all, context);
     const predicates = nested.map(({ matches }) => matches);
     return {
       matches: (facts) => !hasResult(predicates, facts, false),
-      explain: (facts) => {
-        const { settled, explanations } = explainUntil(nested, facts, false);
+      explain: (facts, withValues) => {
+        const { settled, explanations } = explainUntil(nested, facts, false, withValues);
         return { result: !settled, all: explanations };
       },
     };
@@ -269,8 +373,8 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
     const predicates = nested.map(({ matches }) => matches);
     return {
       matches: (facts) => hasResult(predicates, facts, true),
-      explain: (facts) => {
-        const { settled, explanations } = explainUntil(nested, facts, true);
+      explain: (facts, withValues) => {
+        const { settled, explanations } = explainUntil(nested, facts, true, withValues);
         return { result: settled, any: explanations };
       },
     };
@@ -279,14 +383,17 @@ const compileCondition = (condition: Condition, context: Context): CompiledCondi
     const nested = compileCondition(condition.not, context);
     return {
       matches: (facts) => !nested.matches(facts),
-      explain: (facts) => {
-        const explanation = nested.explain(facts);
+      explain: (facts, withValues) => {
+        const explanation = nested.explain(facts, withValues);
         return { result: !explanation.result, not: explanation };
       },
     };
   }
   if ("some" in condition) {
     return compileSome(condition, context);
+  }
+  if ("every" in condition) {
+    return compileEvery(condition, context);
   }
   return compileComparison(condition, context);
 };
