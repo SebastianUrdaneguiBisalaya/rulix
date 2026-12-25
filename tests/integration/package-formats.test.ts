@@ -15,14 +15,14 @@ const runInNode = (packageName: string, inputType: string, code: string): string
 // Requires `bun run build` first.
 describe.each(["errors", "core", "validation"])("@rulix/%s build", (packageName) => {
   test("loads as an ES module", () => {
-    const code = `import { RulixError } from "@rulix/${packageName}"; console.log(new RulixError("x", { code: "ESM" }).code);`;
+    const code = `import { RulixError } from "@rulix/${packageName}"; console.log(new RulixError("x", { code: "INVALID_RULE" }).code);`;
 
-    expect(runInNode(packageName, "module", code)).toBe("ESM");
+    expect(runInNode(packageName, "module", code)).toBe("INVALID_RULE");
   });
 
   test("loads as CommonJS", () => {
-    const code = `const { RulixError } = require("@rulix/${packageName}"); console.log(new RulixError("x", { code: "CJS" }).code);`;
+    const code = `const { RulixError } = require("@rulix/${packageName}"); console.log(new RulixError("x", { code: "INVALID_RULE" }).code);`;
 
-    expect(runInNode(packageName, "commonjs", code)).toBe("CJS");
+    expect(runInNode(packageName, "commonjs", code)).toBe("INVALID_RULE");
   });
 });

@@ -1,0 +1,98 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  ActionFailedError,
+  FactsValidationError,
+  InvalidFactPathError,
+  InvalidRuleError,
+  RulesValidationError,
+  RulixError,
+  UnknownOperatorError,
+} from "@rulix/errors";
+import type { RulixErrorCode } from "@rulix/errors";
+
+interface ErrorCase {
+  readonly error: RulixError;
+  readonly name: string;
+  readonly code: RulixErrorCode;
+  readonly message: string;
+}
+
+const cause = new Error("root cause");
+
+const cases: ErrorCase[] = [
+  {
+    error: new InvalidRuleError({ ruleId: "vip", reason: "the id is repeated" }),
+    name: "InvalidRuleError",
+    code: "INVALID_RULE",
+    message: 'Rule "vip" is invalid: the id is repeated',
+  },
+  {
+    error: new InvalidFactPathError({ path: "cart..total", reason: "it has an empty segment" }),
+    name: "InvalidFactPathError",
+    code: "INVALID_FACT_PATH",
+    message: 'Fact path "cart..total" is invalid: it has an empty segment',
+  },
+  {
+    error: new UnknownOperatorError("almostEqual"),
+    name: "UnknownOperatorError",
+    code: "UNKNOWN_OPERATOR",
+    message: 'Operator "almostEqual" does not exist',
+  },
+  {
+    error: new ActionFailedError({ ruleId: "vip", action: "notify", cause }),
+    name: "ActionFailedError",
+    code: "ACTION_FAILED",
+    message: 'Action "notify" of rule "vip" failed: root cause',
+  },
+  {
+    error: new RulesValidationError([
+      { path: [0, "when", "fact"], message: "Expected a string" },
+      { path: [1, "id"], message: "Required" },
+    ]),
+    name: "RulesValidationError",
+    code: "RULES_VALIDATION_FAILED",
+    message: "Rules failed validation\n- 0.when.fact: Expected a string\n- 1.id: Required",
+  },
+  {
+    error: new FactsValidationError([{ path: [], message: "Expected an object" }]),
+    name: "FactsValidationError",
+    code: "FACTS_VALIDATION_FAILED",
+    message: "Facts failed validation\n- Expected an object",
+  },
+];
+
+describe("specific errors", () => {
+  test.each(cases)("$name has a stable code and message", ({ error, name, code, message }) => {
+    expect(error).toBeInstanceOf(RulixError);
+    expect(error.name).toBe(name);
+    expect(error.code).toBe(code);
+    expect(error.message).toBe(message);
+  });
+
+  test("uses a different code for each error", () => {
+    expect(new Set(cases.map(({ error }) => error.code)).size).toBe(cases.length);
+  });
+
+  test("keeps the details that identify the failure", () => {
+    const issues = [{ path: ["cart", "total"], message: "Required" }];
+
+    expect(new InvalidRuleError({ ruleId: "vip", reason: "x", cause })).toMatchObject({
+      ruleId: "vip",
+      cause,
+    });
+    expect(new InvalidFactPathError({ path: "a..b", reason: "x" }).path).toBe("a..b");
+    expect(new UnknownOperatorError("almostEqual").operator).toBe("almostEqual");
+    expect(new ActionFailedError({ ruleId: "vip", action: "notify", cause })).toMatchObject({
+      ruleId: "vip",
+      action: "notify",
+      cause,
+    });
+    expect(new RulesValidationError(issues).issues).toEqual(issues);
+    expect(new FactsValidationError(issues).issues).toEqual(issues);
+  });
+
+  test("has no cause when none is given", () => {
+    expect("cause" in new InvalidRuleError({ ruleId: "vip", reason: "x" })).toBe(false);
+  });
+});

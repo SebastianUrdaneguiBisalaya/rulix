@@ -1,9 +1,27 @@
+/**
+ * Stable, machine-readable identifier of a failure.
+ *
+ * - `INVALID_RULE`: the engine cannot use a rule.
+ * - `INVALID_FACT_PATH`: the path of a fact is malformed or not allowed.
+ * - `UNKNOWN_OPERATOR`: a condition uses an operator that does not exist.
+ * - `ACTION_FAILED`: a custom action threw an error.
+ * - `RULES_VALIDATION_FAILED`: rules do not match the expected schema.
+ * - `FACTS_VALIDATION_FAILED`: facts do not match the user's schema.
+ */
+export type RulixErrorCode =
+  | "INVALID_RULE"
+  | "INVALID_FACT_PATH"
+  | "UNKNOWN_OPERATOR"
+  | "ACTION_FAILED"
+  | "RULES_VALIDATION_FAILED"
+  | "FACTS_VALIDATION_FAILED";
+
 /** Options accepted by {@link RulixError}. */
 export interface RulixErrorOptions {
   /** Stable, machine-readable identifier of the failure. */
-  readonly code: string;
+  readonly code: RulixErrorCode;
   /** Original error that caused this one. */
-  readonly cause?: Error;
+  readonly cause?: Error | undefined;
 }
 
 /**
@@ -24,7 +42,7 @@ export class RulixError extends Error {
   override readonly name: string = "RulixError";
 
   /** Stable, machine-readable identifier of the failure. */
-  readonly code: string;
+  readonly code: RulixErrorCode;
 
   constructor(message: string, options: RulixErrorOptions) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
