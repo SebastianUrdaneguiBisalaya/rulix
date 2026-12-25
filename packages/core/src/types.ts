@@ -32,12 +32,15 @@ export interface ComparisonCondition {
   readonly value: JsonValue;
 }
 
-/** Holds when every nested condition holds. */
+/**
+ * Holds when every nested condition holds. An empty list holds, because no condition in it fails, so
+ * a rule with `{ all: [] }` always matches.
+ */
 export interface AllCondition {
   readonly all: readonly Condition[];
 }
 
-/** Holds when at least one nested condition holds. */
+/** Holds when at least one nested condition holds. An empty list never holds. */
 export interface AnyCondition {
   readonly any: readonly Condition[];
 }
