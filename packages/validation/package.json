@@ -52,6 +52,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json"
   },
   "dependencies": {
+    "@rulix/core": "workspace:^",
     "@rulix/errors": "workspace:^"
   },
   "peerDependencies": {
