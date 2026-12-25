@@ -39,7 +39,7 @@ const conditionSchema: z.ZodType<Condition> = z
     if (kinds.length !== 1 || !schema) {
       context.addIssue({
         code: "custom",
-        message: "A condition needs exactly one of `all`, `any`, `not`, `some` or `fact`",
+        message: "A condition needs exactly one of `all`, `any`, `not`, `some`, `every` or `fact`",
       });
       return;
     }
@@ -52,6 +52,7 @@ const conditionSchemas: Readonly<Record<string, z.ZodType<object>>> = {
   any: z.strictObject({ any: z.array(conditionSchema) }),
   not: z.strictObject({ not: conditionSchema }),
   some: z.strictObject({ some: name, where: conditionSchema }),
+  every: z.strictObject({ every: name, where: conditionSchema }),
   fact: valueComparisonSchema,
 };
 

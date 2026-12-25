@@ -102,6 +102,24 @@ export class InvalidStrategyError extends RulixError {
   }
 }
 
+/**
+ * Raised when a date or time operator reads a fact that is not one, or that is not of the same kind as
+ * the value it is compared with.
+ */
+export class InvalidDateTimeError extends RulixError {
+  override readonly name: string = "InvalidDateTimeError";
+
+  /** Path of the fact. Its value is not in the error, because it can be personal data. */
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`Fact "${path}" is not a date or a time that can be compared here`, {
+      code: "INVALID_DATE_TIME",
+    });
+    this.path = path;
+  }
+}
+
 /** Details of an {@link ActionFailedError}. */
 export interface ActionFailedDetails {
   /** Identifier of the rule that ran the action. */

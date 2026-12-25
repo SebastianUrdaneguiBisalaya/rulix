@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ActionFailedError,
   FactsValidationError,
+  InvalidDateTimeError,
   InvalidFactPathError,
   InvalidRuleError,
   InvalidStrategyError,
@@ -134,4 +135,13 @@ test("InvalidStrategyError names the rejected strategy", () => {
   expect(error.code).toBe("INVALID_STRATEGY");
   expect(error.strategy).toBe("frist");
   expect(error.message).toContain("frist");
+});
+
+test("InvalidDateTimeError names the fact and not its value", () => {
+  const error = new InvalidDateTimeError("person.birthDate");
+
+  expect(error).toBeInstanceOf(RulixError);
+  expect(error.code).toBe("INVALID_DATE_TIME");
+  expect(error.path).toBe("person.birthDate");
+  expect(error.message).toContain("person.birthDate");
 });

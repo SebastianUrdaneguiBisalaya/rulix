@@ -1,5 +1,6 @@
 export {
   ActionFailedError,
+  InvalidDateTimeError,
   InvalidFactPathError,
   InvalidRuleError,
   InvalidStrategyError,
@@ -11,7 +12,7 @@ export {
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
 export type { Action } from "./actions";
 export { createEngine } from "./create-engine";
-export type { Engine, EngineOptions, RunOptions, Strategy } from "./create-engine";
+export type { Engine, EngineOptions, ExplainOptions, RunOptions, Strategy } from "./create-engine";
 export { readFact } from "./fact-path";
 export type { BuiltInOperator, Operator } from "./operators";
 export type {
@@ -24,6 +25,8 @@ export type {
   Condition,
   ConditionExplanation,
   EvaluationResult,
+  EveryCondition,
+  EveryExplanation,
   ExplainedResult,
   FactComparisonCondition,
   FactComparisonExplanation,
