@@ -1,0 +1,88 @@
+import { RulixError } from "./rulix-error";
+
+/** Details of an {@link InvalidRuleError}. */
+export interface InvalidRuleDetails {
+  /** Identifier of the rule. */
+  readonly ruleId: string;
+  /** Why the engine cannot use the rule. */
+  readonly reason: string;
+  /** Error found while preparing the rule. */
+  readonly cause?: Error | undefined;
+}
+
+/** Raised when the engine cannot use a rule. */
+export class InvalidRuleError extends RulixError {
+  override readonly name: string = "InvalidRuleError";
+
+  /** Identifier of the rule. */
+  readonly ruleId: string;
+
+  constructor({ ruleId, reason, cause }: InvalidRuleDetails) {
+    super(`Rule "${ruleId}" is invalid: ${reason}`, { code: "INVALID_RULE", cause });
+    this.ruleId = ruleId;
+  }
+}
+
+/** Details of an {@link InvalidFactPathError}. */
+export interface InvalidFactPathDetails {
+  /** The rejected path. */
+  readonly path: string;
+  /** Why the path was rejected. */
+  readonly reason: string;
+}
+
+/** Raised when the path of a fact is malformed or not allowed. */
+export class InvalidFactPathError extends RulixError {
+  override readonly name: string = "InvalidFactPathError";
+
+  /** The rejected path. */
+  readonly path: string;
+
+  constructor({ path, reason }: InvalidFactPathDetails) {
+    super(`Fact path "${path}" is invalid: ${reason}`, { code: "INVALID_FACT_PATH" });
+    this.path = path;
+  }
+}
+
+/** Raised when a condition uses an operator that does not exist. */
+export class UnknownOperatorError extends RulixError {
+  override readonly name: string = "UnknownOperatorError";
+
+  /** Name of the missing operator. */
+  readonly operator: string;
+
+  constructor(operator: string) {
+    super(`Operator "${operator}" does not exist`, { code: "UNKNOWN_OPERATOR" });
+    this.operator = operator;
+  }
+}
+
+/** Details of an {@link ActionFailedError}. */
+export interface ActionFailedDetails {
+  /** Identifier of the rule that ran the action. */
+  readonly ruleId: string;
+  /** Name of the action. */
+  readonly action: string;
+  /** Error thrown by the action. */
+  readonly cause: Error;
+}
+
+/** Raised when a custom action throws. The original error is available in `cause`. */
+export class ActionFailedError extends RulixError {
+  override readonly name: string = "ActionFailedError";
+
+  /** Identifier of the rule that ran the action. */
+  readonly ruleId: string;
+
+  /** Name of the action. */
+  readonly action: string;
+
+  constructor({ ruleId, action, cause }: ActionFailedDetails) {
+    super(`Action "${action}" of rule "${ruleId}" failed: ${cause.message}`, {
+      code: "ACTION_FAILED",
+      cause,
+    });
+    this.ruleId = ruleId;
+    this.action = action;
+  }
+}
