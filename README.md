@@ -196,6 +196,24 @@ Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. Times this sh
 - **Write money in cents.** Whole numbers avoid the rounding errors of decimals.
 - **`requireActions` fits decisions that must be carried out.** A rule whose outcome type has no action then fails when the engine is created, not on the shop floor.
 
+### Online store
+
+| Scenario                                                          | What it does                                                          |   Median time |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------- | ------------: |
+| [Basic](./tests/industries/ecommerce/basic.test.ts)               | Shipping options of one order.                                        | 0.5 to 0.7 µs |
+| [Intermediate](./tests/industries/ecommerce/intermediate.test.ts) | Fraud screening of one order, with the `first` strategy.              | 0.7 to 0.8 µs |
+| [Advanced](./tests/industries/ecommerce/advanced.test.ts)         | Validates 1,000 paid orders and runs their actions with stored rules. |        1.6 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions of the advanced scenario call no real system, so its time is the cost of Rulix and of the validation. In a real store, the systems that the actions call decide how long an order takes: actions run one at a time.
+
+#### What these scenarios show
+
+- **Choose how to treat missing data.** A missing fact never matches, so `notIn` does not catch an unknown card country, while `not` around `in` does. In a fraud check, use the second form.
+- **Text comparisons are case-sensitive.** A coupon typed as `double` is not `DOUBLE`. Normalize text in your Zod schema, before the rules read it.
+- **A failed action stops the ones after it, and nothing is undone.** To retry an order, make each action safe to repeat, for example by remembering what it has already done.
+- **The strategy applies to the whole engine.** To run every matching rule but only one of two alternatives, give one rule the negated condition of the other, or use a second engine.
+- **`explain` answers support questions.** It shows which rule sent an order to review and the value that it read.
+
 ## Contributing
 
 Read the [contributing guide](./CONTRIBUTING.md) to set up the project, and the [security policy](./SECURITY.md) to report a vulnerability.
