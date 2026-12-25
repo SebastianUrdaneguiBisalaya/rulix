@@ -2,8 +2,10 @@ export {
   ActionFailedError,
   InvalidFactPathError,
   InvalidRuleError,
+  InvalidStrategyError,
   OperatorConflictError,
   UnknownOperatorError,
+  UnusedActionError,
 } from "./engine-errors";
 export type {
   ActionFailedDetails,

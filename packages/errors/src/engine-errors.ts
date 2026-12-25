@@ -72,6 +72,36 @@ export class OperatorConflictError extends RulixError {
   }
 }
 
+/** Raised when an action has a name that no rule uses as its outcome type. */
+export class UnusedActionError extends RulixError {
+  override readonly name: string = "UnusedActionError";
+
+  /** Name of the action that could never run. */
+  readonly action: string;
+
+  constructor(action: string) {
+    super(`Action "${action}" would never run: no rule has an outcome of that type`, {
+      code: "UNUSED_ACTION",
+    });
+    this.action = action;
+  }
+}
+
+/** Raised when the engine is given a strategy that does not exist. */
+export class InvalidStrategyError extends RulixError {
+  override readonly name: string = "InvalidStrategyError";
+
+  /** The rejected strategy. */
+  readonly strategy: string;
+
+  constructor(strategy: string) {
+    super(`Strategy "${strategy}" does not exist: use "all" or "first"`, {
+      code: "INVALID_STRATEGY",
+    });
+    this.strategy = strategy;
+  }
+}
+
 /** Details of an {@link ActionFailedError}. */
 export interface ActionFailedDetails {
   /** Identifier of the rule that ran the action. */

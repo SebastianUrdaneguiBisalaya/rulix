@@ -5,10 +5,12 @@ import {
   FactsValidationError,
   InvalidFactPathError,
   InvalidRuleError,
+  InvalidStrategyError,
   OperatorConflictError,
   RulesValidationError,
   RulixError,
   UnknownOperatorError,
+  UnusedActionError,
 } from "@rulix/errors";
 import type { RulixErrorCode } from "@rulix/errors";
 
@@ -105,4 +107,22 @@ test("OperatorConflictError names the taken operator", () => {
   expect(error.code).toBe("OPERATOR_CONFLICT");
   expect(error.operator).toBe("equal");
   expect(error.message).toContain("equal");
+});
+
+test("UnusedActionError names the action that would never run", () => {
+  const error = new UnusedActionError("discont");
+
+  expect(error).toBeInstanceOf(RulixError);
+  expect(error.code).toBe("UNUSED_ACTION");
+  expect(error.action).toBe("discont");
+  expect(error.message).toContain("discont");
+});
+
+test("InvalidStrategyError names the rejected strategy", () => {
+  const error = new InvalidStrategyError("frist");
+
+  expect(error).toBeInstanceOf(RulixError);
+  expect(error.code).toBe("INVALID_STRATEGY");
+  expect(error.strategy).toBe("frist");
+  expect(error.message).toContain("frist");
 });

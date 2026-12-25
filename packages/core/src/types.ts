@@ -95,3 +95,53 @@ export interface EvaluationResult {
   /** Outcomes of the rules that matched, in evaluation order. */
   readonly outcomes: readonly RuleOutcome[];
 }
+
+/** The result of a comparison, with the values that were compared. */
+export interface ComparisonExplanation extends ComparisonCondition {
+  readonly result: boolean;
+  /**
+   * Value read from the facts, absent when it is missing. It is a copy written as
+   * `JSON.stringify` would write it, so a number such as `NaN` appears as `null`.
+   */
+  readonly actual?: JsonValue;
+}
+
+/** The result of an `all` group. */
+export interface AllExplanation {
+  readonly result: boolean;
+  /** The conditions that were evaluated, up to the first one that does not hold. */
+  readonly all: readonly ConditionExplanation[];
+}
+
+/** The result of an `any` group. */
+export interface AnyExplanation {
+  readonly result: boolean;
+  /** The conditions that were evaluated, up to the first one that holds. */
+  readonly any: readonly ConditionExplanation[];
+}
+
+/** The result of a `not` condition. */
+export interface NotExplanation {
+  readonly result: boolean;
+  readonly not: ConditionExplanation;
+}
+
+/** A condition that was evaluated, with its result. It has the shape of the condition. */
+export type ConditionExplanation =
+  | ComparisonExplanation
+  | AllExplanation
+  | AnyExplanation
+  | NotExplanation;
+
+/** Why a rule matched or not. */
+export interface RuleExplanation {
+  readonly ruleId: string;
+  readonly matched: boolean;
+  readonly condition: ConditionExplanation;
+}
+
+/** The result of an evaluation together with its explanation. */
+export interface ExplainedResult extends EvaluationResult {
+  /** The rules that were evaluated, in evaluation order. */
+  readonly explanation: readonly RuleExplanation[];
+}

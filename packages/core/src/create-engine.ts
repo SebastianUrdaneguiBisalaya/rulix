@@ -1,9 +1,19 @@
+import { InvalidStrategyError } from "@rulix/errors";
+
 import { createActionRunner } from "./actions";
 import type { Action } from "./actions";
 import { compileRules } from "./compile-rules";
+import type { CompiledRule } from "./compile-rules";
 import { createOperatorLookup } from "./operators";
 import type { Operator } from "./operators";
-import type { EvaluationResult, Facts, Rule, RuleOutcome } from "./types";
+import type {
+  EvaluationResult,
+  ExplainedResult,
+  Facts,
+  Rule,
+  RuleExplanation,
+  RuleOutcome,
+} from "./types";
 
 /**
  * How many matching rules an evaluation returns.
@@ -26,9 +36,20 @@ export interface EngineOptions {
   readonly operators?: Readonly<Record<string, Operator>>;
   /**
    * Actions that {@link Engine.run} runs. An outcome runs the action named as its `type`; an outcome
-   * without one is only returned.
+   * without one is only returned. Unless the options below say otherwise, every action must be named
+   * after the outcome type of some rule, and a rule may have a type without an action.
    */
   readonly actions?: Readonly<Record<string, Action>>;
+  /**
+   * Accept actions that no rule uses, for example when several engines share the same actions or the
+   * rules come from storage. Defaults to `false`, which catches a misspelled action name.
+   */
+  readonly allowUnusedActions?: boolean;
+  /**
+   * Reject a rule whose outcome type has no action, which catches a misspelled type. Set it when
+   * every outcome is meant to run an action. Defaults to `false`.
+   */
+  readonly requireActions?: boolean;
 }
 
 /** A set of rules ready to be evaluated. */
@@ -52,17 +73,53 @@ export interface Engine {
    * `evaluate` when the evaluation fails, and then no action is run.
    */
   readonly run: (facts: Facts) => Promise<EvaluationResult>;
+  /**
+   * Evaluates like `evaluate` and also says why each rule matched or not. Only what was evaluated is
+   * explained: a group stops as soon as its result is known, and the `first` strategy stops at the
+   * first match. The result survives `JSON.stringify` and `JSON.parse`. No action is run.
+   */
+  readonly explain: (facts: Facts) => ExplainedResult;
 }
+
+// Configuration can come from untyped code, where any text could arrive as the strategy.
+const STRATEGIES: ReadonlySet<string> = new Set<Strategy>(["all", "first"]);
 
 // A caller that changes a returned outcome must not change the next evaluations.
 const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
+
+const explainRules = (
+  rules: readonly CompiledRule[],
+  strategy: Strategy,
+  facts: Facts,
+): ExplainedResult => {
+  const outcomes: RuleOutcome[] = [];
+  const explanation: RuleExplanation[] = [];
+
+  for (const { explain, outcome } of rules) {
+    const condition = explain(facts);
+    explanation.push({ ruleId: outcome.ruleId, matched: condition.result, condition });
+
+    if (condition.result) {
+      outcomes.push(copyOutcome(outcome));
+
+      if (strategy === "first") {
+        break;
+      }
+    }
+  }
+
+  return { outcomes, explanation };
+};
 
 /**
  * Creates an engine. The rules are checked and compiled here, once, so later changes to the array or
  * to a rule's condition paths and operators do not affect the engine.
  *
- * @throws {InvalidRuleError} When a rule cannot be used.
+ * @throws {InvalidStrategyError} When the strategy is neither `all` nor `first`.
+ * @throws {InvalidRuleError} When a rule cannot be used, or has no action and `requireActions` is set.
  * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
+ * @throws {UnusedActionError} When no rule has an outcome with the name of an action, unless
+ * `allowUnusedActions` is set.
  *
  * @example
  * ```ts
@@ -85,12 +142,22 @@ export const createEngine = ({
   strategy = "all",
   operators,
   actions,
+  allowUnusedActions = false,
+  requireActions = false,
 }: EngineOptions): Engine => {
+  if (!STRATEGIES.has(strategy)) {
+    throw new InvalidStrategyError(strategy);
+  }
+
   const compiled = [...compileRules(rules, createOperatorLookup(operators))];
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
 
-  const runActions = createActionRunner(actions);
+  const runActions = createActionRunner(
+    compiled.map(({ outcome }) => outcome),
+    { allowUnusedActions, requireActions },
+    actions,
+  );
 
   const evaluate = (facts: Facts): EvaluationResult => {
     if (strategy === "first") {
@@ -107,6 +174,7 @@ export const createEngine = ({
 
   return {
     evaluate,
+    explain: (facts) => explainRules(compiled, strategy, facts),
     run: async (facts) => {
       const result = evaluate(facts);
       await runActions(result.outcomes, facts);

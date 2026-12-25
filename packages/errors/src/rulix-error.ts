@@ -5,6 +5,8 @@
  * - `INVALID_FACT_PATH`: the path of a fact is malformed or not allowed.
  * - `UNKNOWN_OPERATOR`: a condition uses an operator that does not exist.
  * - `OPERATOR_CONFLICT`: a custom operator has the name of a built-in one.
+ * - `UNUSED_ACTION`: an action has a name that no rule uses as its outcome type.
+ * - `INVALID_STRATEGY`: the engine was given a strategy that does not exist.
  * - `ACTION_FAILED`: a custom action threw an error.
  * - `RULES_VALIDATION_FAILED`: rules do not match the expected schema.
  * - `FACTS_VALIDATION_FAILED`: facts do not match the user's schema.
@@ -14,6 +16,8 @@ export type RulixErrorCode =
   | "INVALID_FACT_PATH"
   | "UNKNOWN_OPERATOR"
   | "OPERATOR_CONFLICT"
+  | "UNUSED_ACTION"
+  | "INVALID_STRATEGY"
   | "ACTION_FAILED"
   | "RULES_VALIDATION_FAILED"
   | "FACTS_VALIDATION_FAILED";

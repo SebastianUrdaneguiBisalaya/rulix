@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ActionFailedError, createEngine, RulixError } from "@rulix/core";
+import {
+  ActionFailedError,
+  createEngine,
+  InvalidRuleError,
+  RulixError,
+  UnusedActionError,
+} from "@rulix/core";
 import type { Action, Facts, Rule } from "@rulix/core";
 
 const rule = (id: string, type: string, priority: number): Rule => ({
@@ -64,6 +70,57 @@ describe("custom actions", () => {
 
     expect((await withoutActions.run(facts)).outcomes).toHaveLength(2);
     expect((await prototypeNames.run(facts)).outcomes).toHaveLength(1);
+  });
+
+  test.each(["discont", "Discount", "toString"])(
+    "cannot be named %s when no rule has that outcome type",
+    (name) => {
+      const create = (): void => {
+        createEngine({ rules, actions: { [name]: () => {} } });
+      };
+
+      expect(create).toThrow(UnusedActionError);
+      expect(create).toThrow(RulixError);
+      expect(create).toThrow(name);
+    },
+  );
+
+  test("can be shared by engines that do not use all of them", async () => {
+    const ran: string[] = [];
+    const record: Action = ({ ruleId }) => {
+      ran.push(ruleId);
+    };
+
+    const engine = createEngine({
+      rules,
+      actions: { discount: record, unused: record },
+      allowUnusedActions: true,
+    });
+    await engine.run(facts);
+
+    expect(ran).toEqual(["high"]);
+  });
+
+  test("can be required for every rule, which finds a misspelled type", () => {
+    const actions = { discount: () => {}, notify: () => {} };
+    const misspelled = [...rules, rule("typo", "discont", 0)];
+
+    expect(() => createEngine({ rules, actions, requireActions: true })).not.toThrow();
+    expect(() => createEngine({ rules: misspelled, actions })).not.toThrow();
+    expect(() => createEngine({ rules: misspelled, actions, requireActions: true })).toThrow(
+      new InvalidRuleError({ ruleId: "typo", reason: 'no action is named "discont"' }),
+    );
+    expect(() => createEngine({ rules, requireActions: true })).toThrow(InvalidRuleError);
+  });
+
+  test("report the misspelled rule before the action that it leaves unused", () => {
+    const options = {
+      rules: [rule("typo", "discont", 0)],
+      actions: { discount: () => {} },
+      requireActions: true,
+    };
+
+    expect(() => createEngine(options)).toThrow(InvalidRuleError);
   });
 
   test("run only for matching rules, and only the first with the first strategy", async () => {

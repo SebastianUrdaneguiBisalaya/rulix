@@ -2,15 +2,36 @@ import { InvalidRuleError, RulixError } from "@rulix/errors";
 
 import { parseFactPath, resolveFactPath } from "./fact-path";
 import type { OperatorLookup } from "./operators";
-import type { ComparisonCondition, Condition, Facts, Rule, RuleOutcome } from "./types";
+import { toJson } from "./to-json";
+import type {
+  ComparisonCondition,
+  Condition,
+  ConditionExplanation,
+  Facts,
+  Rule,
+  RuleOutcome,
+} from "./types";
 
 /** Decides whether the facts meet a compiled condition. */
 export type Predicate = (facts: Facts) => boolean;
 
-/** A rule that was checked and turned into a function. */
+/** Does the same as a predicate and records every condition that it evaluates. */
+export type Explainer = (facts: Facts) => ConditionExplanation;
+
+/**
+ * A condition turned into functions. They are kept apart so that evaluating without an explanation
+ * does no extra work.
+ */
+export interface CompiledCondition {
+  readonly matches: Predicate;
+  readonly explain: Explainer;
+}
+
+/** A rule that was checked and turned into functions. */
 export interface CompiledRule {
   readonly priority: number;
   readonly matches: Predicate;
+  readonly explain: Explainer;
   readonly outcome: RuleOutcome;
 }
 
@@ -31,7 +52,7 @@ const isName = (value: string): boolean => typeof value === "string" && value !=
 const compileComparison = (
   condition: ComparisonCondition,
   { fail, getOperator }: Context,
-): Predicate => {
+): CompiledCondition => {
   const { fact, operator, value } = condition;
 
   if (!isName(fact)) {
@@ -47,10 +68,23 @@ const compileComparison = (
   const segments = parseFactPath(fact);
   const compare = getOperator(operator);
 
-  return (facts) => compare(resolveFactPath(facts, segments), value);
+  return {
+    matches: (facts) => compare(resolveFactPath(facts, segments), value),
+    explain: (facts) => {
+      const read = resolveFactPath(facts, segments);
+      const result = compare(read, value);
+      const actual = toJson(read);
+      const comparison = { fact, operator, value: toJson(value) ?? null, result };
+
+      return actual === undefined ? comparison : { ...comparison, actual };
+    },
+  };
 };
 
-const compileGroup = (conditions: readonly Condition[], context: Context): readonly Predicate[] => {
+const compileGroup = (
+  conditions: readonly Condition[],
+  context: Context,
+): readonly CompiledCondition[] => {
   const list: object = conditions;
 
   if (!Array.isArray(list)) {
@@ -60,7 +94,27 @@ const compileGroup = (conditions: readonly Condition[], context: Context): reado
   return conditions.map((condition) => compileCondition(condition, context));
 };
 
-const compileCondition = (condition: Condition, context: Context): Predicate => {
+// Explains conditions until one has the result that settles the group.
+const explainUntil = (
+  conditions: readonly CompiledCondition[],
+  facts: Facts,
+  settling: boolean,
+): { readonly settled: boolean; readonly explanations: readonly ConditionExplanation[] } => {
+  const explanations: ConditionExplanation[] = [];
+
+  for (const { explain } of conditions) {
+    const explanation = explain(facts);
+    explanations.push(explanation);
+
+    if (explanation.result === settling) {
+      return { settled: true, explanations };
+    }
+  }
+
+  return { settled: false, explanations };
+};
+
+const compileCondition = (condition: Condition, context: Context): CompiledCondition => {
   const { fail } = context;
 
   if (!isObject(condition)) {
@@ -73,16 +127,34 @@ const compileCondition = (condition: Condition, context: Context): Predicate => 
     throw fail("a condition needs exactly one of `all`, `any`, `not` or `fact`");
   }
   if ("all" in condition) {
-    const predicates = compileGroup(condition.all, context);
-    return (facts) => predicates.every((matches) => matches(facts));
+    const nested = compileGroup(condition.all, context);
+    return {
+      matches: (facts) => nested.every(({ matches }) => matches(facts)),
+      explain: (facts) => {
+        const { settled, explanations } = explainUntil(nested, facts, false);
+        return { result: !settled, all: explanations };
+      },
+    };
   }
   if ("any" in condition) {
-    const predicates = compileGroup(condition.any, context);
-    return (facts) => predicates.some((matches) => matches(facts));
+    const nested = compileGroup(condition.any, context);
+    return {
+      matches: (facts) => nested.some(({ matches }) => matches(facts)),
+      explain: (facts) => {
+        const { settled, explanations } = explainUntil(nested, facts, true);
+        return { result: settled, any: explanations };
+      },
+    };
   }
   if ("not" in condition) {
-    const matches = compileCondition(condition.not, context);
-    return (facts) => !matches(facts);
+    const nested = compileCondition(condition.not, context);
+    return {
+      matches: (facts) => !nested.matches(facts),
+      explain: (facts) => {
+        const explanation = nested.explain(facts);
+        return { result: !explanation.result, not: explanation };
+      },
+    };
   }
   return compileComparison(condition, context);
 };
@@ -104,7 +176,7 @@ const compileRule = (rule: Rule, context: Context): CompiledRule => {
   try {
     return {
       priority,
-      matches: compileCondition(when, context),
+      ...compileCondition(when, context),
       outcome: { ...then, ruleId: id },
     };
   } catch (error) {
@@ -117,7 +189,7 @@ const compileRule = (rule: Rule, context: Context): CompiledRule => {
 };
 
 /**
- * Checks every rule and turns it into a function, keeping the given order. Every nested condition is
+ * Checks every rule and turns it into functions, keeping the given order. Every nested condition is
  * checked, including those that an evaluation could skip.
  *
  * @throws {InvalidRuleError} When a rule is malformed, repeats an identifier, or uses a path or an
