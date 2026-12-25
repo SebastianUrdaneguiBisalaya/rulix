@@ -1,0 +1,131 @@
+import { InvalidRuleError, RulixError } from "@rulix/errors";
+
+import { parseFactPath, resolveFactPath } from "./fact-path";
+import { getOperator } from "./operators";
+import type { ComparisonCondition, Condition, Facts, Rule, RuleOutcome } from "./types";
+
+/** Decides whether the facts meet a compiled condition. */
+export type Predicate = (facts: Facts) => boolean;
+
+/** A rule that was checked and turned into a function. */
+export interface CompiledRule {
+  readonly priority: number;
+  readonly matches: Predicate;
+  readonly outcome: RuleOutcome;
+}
+
+type Fail = (reason: string) => InvalidRuleError;
+
+// Rules usually come from JSON, so their shape is checked even though the types already describe it.
+const isObject = (value: object): boolean =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isName = (value: string): boolean => typeof value === "string" && value !== "";
+
+const compileComparison = (condition: ComparisonCondition, fail: Fail): Predicate => {
+  const { fact, operator, value } = condition;
+
+  if (!isName(fact)) {
+    throw fail("`fact` must be a non-empty string");
+  }
+  if (!isName(operator)) {
+    throw fail("`operator` must be a non-empty string");
+  }
+  if (value === undefined) {
+    throw fail(`the comparison of "${fact}" has no \`value\``);
+  }
+
+  const segments = parseFactPath(fact);
+  const compare = getOperator(operator);
+
+  return (facts) => compare(resolveFactPath(facts, segments), value);
+};
+
+const compileGroup = (conditions: readonly Condition[], fail: Fail): readonly Predicate[] => {
+  const list: object = conditions;
+
+  if (!Array.isArray(list)) {
+    throw fail("`all` and `any` must be arrays");
+  }
+
+  return conditions.map((condition) => compileCondition(condition, fail));
+};
+
+const compileCondition = (condition: Condition, fail: Fail): Predicate => {
+  if (!isObject(condition)) {
+    throw fail("a condition must be an object");
+  }
+
+  const kinds = ["all", "any", "not", "fact"].filter((key) => Object.hasOwn(condition, key));
+
+  if (kinds.length !== 1) {
+    throw fail("a condition needs exactly one of `all`, `any`, `not` or `fact`");
+  }
+  if ("all" in condition) {
+    const predicates = compileGroup(condition.all, fail);
+    return (facts) => predicates.every((matches) => matches(facts));
+  }
+  if ("any" in condition) {
+    const predicates = compileGroup(condition.any, fail);
+    return (facts) => predicates.some((matches) => matches(facts));
+  }
+  if ("not" in condition) {
+    const matches = compileCondition(condition.not, fail);
+    return (facts) => !matches(facts);
+  }
+  return compileComparison(condition, fail);
+};
+
+const compileRule = (rule: Rule, fail: Fail): CompiledRule => {
+  const { id, priority = 0, when, then } = rule;
+
+  if (!isName(id)) {
+    throw fail("`id` must be a non-empty string");
+  }
+  if (!Number.isFinite(priority)) {
+    throw fail("`priority` must be a finite number");
+  }
+  if (!isObject(then) || !isName(then.type)) {
+    throw fail("`then.type` must be a non-empty string");
+  }
+
+  try {
+    return {
+      priority,
+      matches: compileCondition(when, fail),
+      outcome: { ...then, ruleId: id },
+    };
+  } catch (error) {
+    // Failures of paths and operators do not know which rule they come from.
+    if (error instanceof RulixError && !(error instanceof InvalidRuleError)) {
+      throw new InvalidRuleError({ ruleId: id, reason: error.message, cause: error });
+    }
+    throw error;
+  }
+};
+
+/**
+ * Checks every rule and turns it into a function, keeping the given order. Every nested condition is
+ * checked, including those that an evaluation could skip.
+ *
+ * @throws {InvalidRuleError} When a rule is malformed, repeats an identifier, or uses a path or an
+ * operator that is not valid. A rule without a usable identifier is identified by its position.
+ */
+export const compileRules = (rules: readonly Rule[]): readonly CompiledRule[] => {
+  const ids = new Set<string>();
+
+  return rules.map((rule, index) => {
+    const ruleId = isName(rule?.id) ? rule.id : `#${index}`;
+    const fail: Fail = (reason) => new InvalidRuleError({ ruleId, reason });
+
+    if (!isObject(rule)) {
+      throw fail("a rule must be an object");
+    }
+    if (ids.has(rule.id)) {
+      throw fail("another rule has the same `id`");
+    }
+    ids.add(rule.id);
+
+    return compileRule(rule, fail);
+  });
+};
