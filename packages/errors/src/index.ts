@@ -2,6 +2,7 @@ export {
   ActionFailedError,
   InvalidFactPathError,
   InvalidRuleError,
+  InvalidStrategyError,
   OperatorConflictError,
   UnknownOperatorError,
   UnusedActionError,

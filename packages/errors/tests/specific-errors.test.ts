@@ -5,6 +5,7 @@ import {
   FactsValidationError,
   InvalidFactPathError,
   InvalidRuleError,
+  InvalidStrategyError,
   OperatorConflictError,
   RulesValidationError,
   RulixError,
@@ -115,4 +116,13 @@ test("UnusedActionError names the action that would never run", () => {
   expect(error.code).toBe("UNUSED_ACTION");
   expect(error.action).toBe("discont");
   expect(error.message).toContain("discont");
+});
+
+test("InvalidStrategyError names the rejected strategy", () => {
+  const error = new InvalidStrategyError("frist");
+
+  expect(error).toBeInstanceOf(RulixError);
+  expect(error.code).toBe("INVALID_STRATEGY");
+  expect(error.strategy).toBe("frist");
+  expect(error.message).toContain("frist");
 });

@@ -87,6 +87,21 @@ export class UnusedActionError extends RulixError {
   }
 }
 
+/** Raised when the engine is given a strategy that does not exist. */
+export class InvalidStrategyError extends RulixError {
+  override readonly name: string = "InvalidStrategyError";
+
+  /** The rejected strategy. */
+  readonly strategy: string;
+
+  constructor(strategy: string) {
+    super(`Strategy "${strategy}" does not exist: use "all" or "first"`, {
+      code: "INVALID_STRATEGY",
+    });
+    this.strategy = strategy;
+  }
+}
+
 /** Details of an {@link ActionFailedError}. */
 export interface ActionFailedDetails {
   /** Identifier of the rule that ran the action. */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { createEngine, InvalidRuleError } from "@rulix/core";
-import type { Facts, Rule, Strategy } from "@rulix/core";
+import { createEngine, InvalidRuleError, InvalidStrategyError, RulixError } from "@rulix/core";
+import type { EngineOptions, Facts, Rule, Strategy } from "@rulix/core";
 
 const rule = (id: string, minimum: number, priority?: number): Rule => ({
   id,
@@ -101,6 +101,15 @@ describe("createEngine", () => {
     Reflect.set(engine.evaluate(facts).outcomes[0] ?? {}, "ruleId", "changed");
 
     expect(engine.evaluate(facts).outcomes.map(({ ruleId }) => ruleId)).toEqual(["a"]);
+  });
+
+  test.each(["frist", "FIRST", "", "toString", null])("rejects the strategy %p", (strategy) => {
+    const options: EngineOptions = { rules };
+    // Untyped code can send what the types forbid.
+    Reflect.set(options, "strategy", strategy);
+
+    expect(() => createEngine(options)).toThrow(InvalidStrategyError);
+    expect(() => createEngine(options)).toThrow(RulixError);
   });
 
   test("rejects invalid rules when the engine is created", () => {

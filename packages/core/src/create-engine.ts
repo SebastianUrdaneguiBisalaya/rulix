@@ -1,3 +1,5 @@
+import { InvalidStrategyError } from "@rulix/errors";
+
 import { createActionRunner } from "./actions";
 import type { Action } from "./actions";
 import { compileRules } from "./compile-rules";
@@ -68,6 +70,9 @@ export interface Engine {
   readonly explain: (facts: Facts) => ExplainedResult;
 }
 
+// Configuration can come from untyped code, where any text could arrive as the strategy.
+const STRATEGIES: ReadonlySet<string> = new Set<Strategy>(["all", "first"]);
+
 // A caller that changes a returned outcome must not change the next evaluations.
 const copyOutcome = (outcome: RuleOutcome): RuleOutcome => ({ ...outcome });
 
@@ -99,6 +104,7 @@ const explainRules = (
  * Creates an engine. The rules are checked and compiled here, once, so later changes to the array or
  * to a rule's condition paths and operators do not affect the engine.
  *
+ * @throws {InvalidStrategyError} When the strategy is neither `all` nor `first`.
  * @throws {InvalidRuleError} When a rule cannot be used.
  * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
  * @throws {UnusedActionError} When no rule has an outcome with the name of an action.
@@ -125,6 +131,10 @@ export const createEngine = ({
   operators,
   actions,
 }: EngineOptions): Engine => {
+  if (!STRATEGIES.has(strategy)) {
+    throw new InvalidStrategyError(strategy);
+  }
+
   const compiled = [...compileRules(rules, createOperatorLookup(operators))];
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
