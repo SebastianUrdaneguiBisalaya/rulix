@@ -72,6 +72,21 @@ export class OperatorConflictError extends RulixError {
   }
 }
 
+/** Raised when an action has a name that no rule uses as its outcome type. */
+export class UnusedActionError extends RulixError {
+  override readonly name: string = "UnusedActionError";
+
+  /** Name of the action that could never run. */
+  readonly action: string;
+
+  constructor(action: string) {
+    super(`Action "${action}" would never run: no rule has an outcome of that type`, {
+      code: "UNUSED_ACTION",
+    });
+    this.action = action;
+  }
+}
+
 /** Details of an {@link ActionFailedError}. */
 export interface ActionFailedDetails {
   /** Identifier of the rule that ran the action. */

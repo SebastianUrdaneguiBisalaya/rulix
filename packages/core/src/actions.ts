@@ -1,4 +1,4 @@
-import { ActionFailedError } from "@rulix/errors";
+import { ActionFailedError, UnusedActionError } from "@rulix/errors";
 
 import type { Facts, RuleOutcome } from "./types";
 
@@ -21,12 +21,22 @@ export type ActionRunner = (outcomes: readonly RuleOutcome[], facts: Facts) => P
 /**
  * Links actions to outcomes: an outcome runs the action named as its `type`. The actions are copied,
  * so later changes to the object do not affect the runner.
+ *
+ * @throws {UnusedActionError} When an action is named after none of the outcome types, which is how a
+ * misspelled name shows.
  */
 export const createActionRunner = (
+  outcomeTypes: ReadonlySet<string>,
   actions: Readonly<Record<string, Action>> = {},
 ): ActionRunner => {
   // A map, so that types such as `toString` are not found on a prototype.
   const byName: ReadonlyMap<string, Action> = new Map(Object.entries(actions));
+
+  for (const name of byName.keys()) {
+    if (!outcomeTypes.has(name)) {
+      throw new UnusedActionError(name);
+    }
+  }
 
   const runOne = async (outcome: RuleOutcome, facts: Facts): Promise<void> => {
     const action = byName.get(outcome.type);

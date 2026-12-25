@@ -5,6 +5,7 @@ export {
   OperatorConflictError,
   RulixError,
   UnknownOperatorError,
+  UnusedActionError,
 } from "@rulix/errors";
 export type { RulixErrorCode, RulixErrorOptions } from "@rulix/errors";
 export type { Action } from "./actions";

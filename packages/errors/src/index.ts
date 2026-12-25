@@ -4,6 +4,7 @@ export {
   InvalidRuleError,
   OperatorConflictError,
   UnknownOperatorError,
+  UnusedActionError,
 } from "./engine-errors";
 export type {
   ActionFailedDetails,

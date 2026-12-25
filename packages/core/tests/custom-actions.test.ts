@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ActionFailedError, createEngine, RulixError } from "@rulix/core";
+import { ActionFailedError, createEngine, RulixError, UnusedActionError } from "@rulix/core";
 import type { Action, Facts, Rule } from "@rulix/core";
 
 const rule = (id: string, type: string, priority: number): Rule => ({
@@ -65,6 +65,19 @@ describe("custom actions", () => {
     expect((await withoutActions.run(facts)).outcomes).toHaveLength(2);
     expect((await prototypeNames.run(facts)).outcomes).toHaveLength(1);
   });
+
+  test.each(["discont", "Discount", "toString"])(
+    "cannot be named %s when no rule has that outcome type",
+    (name) => {
+      const create = (): void => {
+        createEngine({ rules, actions: { [name]: () => {} } });
+      };
+
+      expect(create).toThrow(UnusedActionError);
+      expect(create).toThrow(RulixError);
+      expect(create).toThrow(name);
+    },
+  );
 
   test("run only for matching rules, and only the first with the first strategy", async () => {
     const ran: string[] = [];

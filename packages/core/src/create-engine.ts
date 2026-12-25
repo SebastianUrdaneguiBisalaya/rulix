@@ -34,7 +34,7 @@ export interface EngineOptions {
   readonly operators?: Readonly<Record<string, Operator>>;
   /**
    * Actions that {@link Engine.run} runs. An outcome runs the action named as its `type`; an outcome
-   * without one is only returned.
+   * without one is only returned. Every action must be named after the outcome type of some rule.
    */
   readonly actions?: Readonly<Record<string, Action>>;
 }
@@ -101,6 +101,7 @@ const explainRules = (
  *
  * @throws {InvalidRuleError} When a rule cannot be used.
  * @throws {OperatorConflictError} When a custom operator has the name of a built-in one.
+ * @throws {UnusedActionError} When no rule has an outcome with the name of an action.
  *
  * @example
  * ```ts
@@ -128,7 +129,8 @@ export const createEngine = ({
   // `sort` is stable, so rules with the same priority keep their order.
   compiled.sort((left, right) => right.priority - left.priority);
 
-  const runActions = createActionRunner(actions);
+  const outcomeTypes = new Set(compiled.map(({ outcome }) => outcome.type));
+  const runActions = createActionRunner(outcomeTypes, actions);
 
   const evaluate = (facts: Facts): EvaluationResult => {
     if (strategy === "first") {
