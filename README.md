@@ -224,6 +224,25 @@ Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions o
 - **`group` chooses between alternatives.** An order earns double or normal points, never both, while every other rule still applies.
 - **`explain` answers support questions.** It shows which rule sent an order to review and the value that it read.
 
+### Software support
+
+| Scenario                                                          | What it does                                                              |   Median time |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------: |
+| [Basic](./tests/industries/ticketing/basic.test.ts)               | Routes one ticket to a team, with the `first` strategy.                   | 0.3 to 0.5 µs |
+| [Intermediate](./tests/industries/ticketing/intermediate.test.ts) | Urgency, labels and notices of one ticket, from a text of 550 characters. |     6 to 7 µs |
+| [Advanced](./tests/industries/ticketing/advanced.test.ts)         | Validates and reviews 2,000 tickets with the rules of each company.       |        3.5 ms |
+
+Measured with Bun 1.4.2 on an Apple M2, as the median of 201 runs. The actions of the advanced scenario call no real system.
+
+#### What these scenarios show
+
+- **`contains` finds letters, not words.** It finds `down` in "download", and would treat a question as an outage. The intermediate scenario uses a small custom operator that compares whole words.
+- **A custom operator can cost more than the rest of the rules.** With `contains` instead of the word operator, the intermediate scenario usually took about 1.7 µs. The operator splits the text again in each rule that uses it, so for long texts, split the words once in your application and pass them as a list.
+- **Validation grows with the data, not with the rules.** Each ticket has 10 messages, and all of them are checked. Without `parseFacts`, the advanced scenario took about 0.6 ms instead of 3.5 ms.
+- **The engine remembers nothing.** A job that reviews the same ticket twice sends the same alert twice. Record what was done in the facts, such as `escalatedAt`, and check it with `exists`.
+- **Use one engine per customer.** Each company has its own rules and shares the actions, with `allowUnusedActions`. `parseRules` sets aside a company whose rules have a mistake, says where it is, and the others keep working.
+- **`some` checks one item at a time.** Its conditions must hold in the same message: a security label of an agent and another message of the customer do not add up.
+
 ## Contributing
 
 Read the [contributing guide](./CONTRIBUTING.md) to set up the project, and the [security policy](./SECURITY.md) to report a vulnerability.
